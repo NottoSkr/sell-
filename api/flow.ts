@@ -14,7 +14,8 @@ async function topPool(mint: string) {
   const j: any = await cg(`/tokens/${mint}?include=top_pools`);
   const a = j.data?.attributes ?? {};
   const id: string | undefined = j.data?.relationships?.top_pools?.data?.[0]?.id;
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd) };
+  const image = a.image_url && a.image_url !== "missing.png" ? (a.image_url as string) : null;
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image };
 }
 
 function toTrade(d: any, mint: string): Trade | null {
@@ -54,7 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const covered = out.length ? (Date.now() - out[out.length - 1].t) / 3600000 : 0;
 
     res.setHeader("Cache-Control", since ? "s-maxage=5, stale-while-revalidate=10" : "s-maxage=30, stale-while-revalidate=60");
-    return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, price: meta.price, trades: out, complete, coveredHours: Math.min(24, covered) });
+    return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, image: meta.image, price: meta.price, trades: out, complete, coveredHours: Math.min(24, covered) });
   } catch (e) {
     return res.status(502).json({ error: (e as Error).message });
   }
