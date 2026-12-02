@@ -41,14 +41,27 @@ function windowStats(trades: Trade[], ms: number) {
   return { buy, sell, net: buy - sell, buyers: buyers.size, sellers: sellers.size, n: w.length, change };
 }
 
+// Per wallet over the window. tokens = net tokens bought (negative = sold tokens they held before).
 function byWallet(trades: Trade[]) {
-  const m = new Map<string, { w: string; net: number; buys: number; sells: number; bought: number; sold: number }>();
+  const m = new Map<string, { w: string; net: number; buys: number; sells: number; bought: number; sold: number; tokens: number }>();
   for (const x of trades) {
-    const r = m.get(x.w) ?? { w: x.w, net: 0, buys: 0, sells: 0, bought: 0, sold: 0 };
-    if (x.k === "b") { r.net += x.usd; r.buys++; r.bought += x.usd; } else { r.net -= x.usd; r.sells++; r.sold += x.usd; }
+    const r = m.get(x.w) ?? { w: x.w, net: 0, buys: 0, sells: 0, bought: 0, sold: 0, tokens: 0 };
+    const qty = x.p ? x.usd / x.p : 0;
+    if (x.k === "b") { r.net += x.usd; r.buys++; r.bought += x.usd; r.tokens += qty; } else { r.net -= x.usd; r.sells++; r.sold += x.usd; r.tokens -= qty; }
     m.set(x.w, r);
   }
   return [...m.values()];
+}
+
+// Profit over the window, marked to the current price: cash out − cash in + change in position × price now.
+// Positive = did better than just holding through the window. Only wallets that both bought and sold count,
+// so a single buy or a single sell doesn't rank just from where the price ended.
+function topTraders(rows: ReturnType<typeof byWallet>, price: number | null) {
+  if (!price) return [];
+  return rows
+    .filter((r) => r.buys > 0 && r.sells > 0)
+    .map((r) => ({ ...r, pnl: r.sold - r.bought + r.tokens * price, holding: r.tokens > 0 ? r.tokens * price : 0 }))
+    .sort((a, b) => b.pnl - a.pnl);
 }
 
 export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; pool?: string; onClose?: () => void; onMeta?: (m: FlowMeta) => void }) {
@@ -106,15 +119,19 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
+  const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
+  const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
+  const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
+  const losers = [...traders].reverse().filter((x) => x.pnl < 0).slice(0, 3);
   const biggest = useMemo(() => [...trades].sort((a, b) => b.usd - a.usd).slice(0, 6), [trades]);
   const repeat = useMemo(() => new Map(wallets.map((x) => [x.w, x.buys])), [wallets]);
 
   // tag the wallets that matter most (Helius), once the trades are in
   useEffect(() => {
     if (!meta || tags) return;
-    const ws = [...new Set([...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
+    const ws = [...new Set([...winners, ...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
     fetch(`/api/tags?mint=${mint}&w=${ws.join(",")}`).then((r) => r.json()).then((j) => j.holders && setTags(j)).catch(() => {});
-  }, [meta, buyers, sellers, biggest, tags, mint]);
+  }, [meta, buyers, sellers, biggest, tags, mint, winners]);
 
   const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
   function Tag({ w }: { w: string }) {
@@ -184,6 +201,32 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         ))}
       </div>
       <p className="text-[11px] text-zinc-500">Net = dollars bought minus sold. Bar = share of dollars buying (green) vs selling (red). In / out = wallets.</p>
+
+      <div>
+        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Top traders (24h profit)</div>
+        {winners.length === 0 && <div className="text-zinc-500">No wallet has both bought and sold at a profit yet.</div>}
+        {winners.map((r, i) => (
+          <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
+              <div className="min-w-0">
+                <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
+                <div><Tag w={r.w} /></div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="num font-display font-semibold text-emerald-300">+{usd(r.pnl)}</div>
+              <div className="num text-[10px] text-zinc-500">in {usd(r.bought)} · out {usd(r.sold)}{r.holding >= 1 ? ` · holds ${usd(r.holding)}` : ""}</div>
+            </div>
+          </div>
+        ))}
+        {losers.length > 0 && (
+          <div className="mt-2 text-[11px] text-zinc-500">
+            Worst: {losers.map((r) => <a key={r.w} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)} {usd(r.pnl)}</a>)}
+          </div>
+        )}
+        <p className="mt-1 text-[10px] text-zinc-500">Profit from trades in the last 24h, with any leftover tokens valued at today’s price. Wallets that only bought or only sold aren’t ranked.</p>
+      </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />
