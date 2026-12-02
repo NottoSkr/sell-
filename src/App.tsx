@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import Flow from "./Flow";
+import Flow, { type FlowMeta } from "./Flow";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -8,22 +8,34 @@ type Bag = {
   topPool: { address: string; name: string | null; reserveUsd: number } | null;
   exit: { maxAt5pct: number; impactFullBag: number | null };
 };
+type Cash = { usd: number; rows: { symbol: string; amount: number; usd: number | null }[] };
 type Check = {
   gtScore: number | null; holders: number | null; top10Pct: number | null; devPct: number | null;
   liquidity7d: { supported: boolean; added?: number; removed?: number; net?: number };
   flags: { level: "bad" | "warn" | "ok"; text: string }[];
 };
+type Recent = { mint: string; symbol: string; image: string | null };
 
 const usd = (n: number | null | undefined) =>
-  n == null ? "—" : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`;
+  n == null ? "—" : n === 0 ? "$0" : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`;
+const amt = (n: number) => (n >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toLocaleString(undefined, { maximumFractionDigits: 4 }));
 
-function verdict(b: Bag) {
+type Tone = "good" | "warn" | "bad" | "muted";
+const TONE: Record<Tone, string> = {
+  good: "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30",
+  warn: "bg-amber-400/10 text-amber-300 ring-amber-400/30",
+  bad: "bg-red-400/10 text-red-300 ring-red-400/30",
+  muted: "bg-zinc-400/10 text-zinc-300 ring-zinc-400/20",
+};
+const DOT: Record<Tone, string> = { good: "bg-emerald-400", warn: "bg-amber-400", bad: "bg-red-400", muted: "bg-zinc-400" };
+
+function verdict(b: Bag): { label: string; tone: Tone } {
   const i = b.exit.impactFullBag;
-  if (!b.topPool || !b.topPool.reserveUsd) return { label: "No exit", tone: "bg-red-500/15 text-red-300 border-red-500/40" };
-  if (i == null) return { label: "Unknown", tone: "bg-zinc-500/15 text-zinc-300 border-zinc-500/40" };
-  if (i < 0.02) return { label: "Easy exit", tone: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40" };
-  if (i < 0.1) return { label: "Sell in pieces", tone: "bg-amber-500/15 text-amber-300 border-amber-500/40" };
-  return { label: "Exit trap", tone: "bg-red-500/15 text-red-300 border-red-500/40" };
+  if (!b.topPool || !b.topPool.reserveUsd) return { label: "No exit", tone: "bad" };
+  if (i == null) return { label: "Unknown", tone: "muted" };
+  if (i < 0.02) return { label: "Easy exit", tone: "good" };
+  if (i < 0.1) return { label: "Sell in pieces", tone: "warn" };
+  return { label: "Exit trap", tone: "bad" };
 }
 
 const store = {
@@ -31,12 +43,53 @@ const store = {
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
 };
 
+function Chip({ tone, children }: { tone: Tone; children: React.ReactNode }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${TONE[tone]}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${DOT[tone]}`} />{children}
+    </span>
+  );
+}
+
+export function Logo({ src, symbol, size = 40 }: { src: string | null; symbol: string; size?: number }) {
+  return src
+    ? <img src={src} alt="" style={{ width: size, height: size }} className="shrink-0 rounded-full bg-zinc-800 ring-1 ring-white/10" />
+    : <div style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[11px] font-bold text-zinc-400 ring-1 ring-white/10">{symbol.slice(0, 3)}</div>;
+}
+
+function Stat({ k, v, tone }: { k: string; v: string; tone?: Tone }) {
+  const color = tone === "good" ? "text-emerald-300" : tone === "bad" ? "text-red-300" : tone === "warn" ? "text-amber-300" : "text-zinc-100";
+  return (
+    <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.06]">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">{k}</div>
+      <div className={`num mt-0.5 font-display text-[17px] font-semibold ${color}`}>{v}</div>
+    </div>
+  );
+}
+
+function CashCard({ cash }: { cash: Cash }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-zinc-900/70 p-4 ring-1 ring-white/[0.07]">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#9945FF] to-[#14F195] font-display text-sm font-bold text-zinc-950">◎</div>
+      <div className="min-w-0 flex-1">
+        <div className="font-display text-[17px] font-semibold">SOL &amp; stables</div>
+        <div className="num truncate text-sm text-zinc-400">{cash.rows.map((r) => `${amt(r.amount)} ${r.symbol}`).join(" · ")}</div>
+      </div>
+      <div className="text-right">
+        <div className="num font-display text-[17px] font-semibold">{usd(cash.usd)}</div>
+        <Chip tone="good">Cash</Chip>
+      </div>
+    </div>
+  );
+}
+
 function BagCard({ b }: { b: Bag }) {
   const [open, setOpen] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [err, setErr] = useState("");
   const [flow, setFlow] = useState(false);
   const v = verdict(b);
+  const hit = b.exit.impactFullBag;
 
   async function toggle() {
     setOpen(!open);
@@ -50,48 +103,47 @@ function BagCard({ b }: { b: Bag }) {
   }
 
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4">
-      <button onClick={toggle} className="flex w-full items-center gap-3 text-left">
-        {b.image ? <img src={b.image} alt="" className="h-10 w-10 rounded-full" /> : <div className="h-10 w-10 rounded-full bg-zinc-800" />}
+    <div className={`overflow-hidden rounded-2xl bg-zinc-900/70 ring-1 transition ${open ? "ring-white/15" : "ring-white/[0.07]"}`}>
+      <button onClick={toggle} className="flex w-full items-center gap-3 p-4 text-left active:bg-white/[0.03]">
+        <Logo src={b.image} symbol={b.symbol} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{b.symbol}</div>
-          <div className="text-sm text-zinc-400">{usd(b.value)} bag</div>
+          <div className="truncate font-display text-[17px] font-semibold">{b.symbol}</div>
+          <div className="num text-sm text-zinc-400">{usd(b.value)}</div>
         </div>
-        <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${v.tone}`}>{v.label}</span>
+        <Chip tone={v.tone}>{v.label}</Chip>
+        <span className={`text-zinc-500 transition ${open ? "rotate-180" : ""}`}>⌄</span>
       </button>
 
       {open && (
-        <div className="mt-4 space-y-3 text-sm">
+        <div className="space-y-3 border-t border-white/[0.06] p-4 text-sm">
           <div className="grid grid-cols-2 gap-2">
-            <Stat k="Sell whole bag" v={b.exit.impactFullBag == null ? "—" : `~${(b.exit.impactFullBag * 100).toFixed(1)}% price hit`} />
+            <Stat k="Sell whole bag" v={hit == null ? "—" : `−${(hit * 100).toFixed(1)}% price`} tone={v.tone === "muted" ? undefined : v.tone} />
             <Stat k="Max at 5% hit" v={usd(b.exit.maxAt5pct)} />
-            <Stat k="Main pool depth" v={usd(b.topPool?.reserveUsd)} />
+            <Stat k="Pool depth" v={usd(b.topPool?.reserveUsd)} />
             <Stat k="24h volume" v={usd(b.volume24h)} />
           </div>
           {err && <p className="text-red-300">{err}</p>}
-          {!check && !err && <p className="text-zinc-500">Checking risk flags…</p>}
+          {!check && !err && <div className="h-16 animate-pulse rounded-xl bg-white/[0.03]" />}
           {check && (
             <>
               <div className="grid grid-cols-3 gap-2">
                 <Stat k="GT score" v={check.gtScore == null ? "—" : check.gtScore.toFixed(0)} />
                 <Stat k="Holders" v={check.holders?.toLocaleString() ?? "—"} />
-                <Stat k="Top 10 hold" v={check.top10Pct == null ? "—" : `${check.top10Pct.toFixed(0)}%`} />
+                <Stat k="Top 10" v={check.top10Pct == null ? "—" : `${check.top10Pct.toFixed(0)}%`} />
               </div>
               {check.liquidity7d.supported && (
-                <Stat k="Pool liquidity, 7 days" v={`+${usd(check.liquidity7d.added)} / −${usd(check.liquidity7d.removed)}`} />
+                <Stat k="Pool liquidity, 7 days" v={`+${usd(check.liquidity7d.added)} / −${usd(check.liquidity7d.removed)}`}
+                  tone={(check.liquidity7d.net ?? 0) < 0 ? "bad" : "good"} />
               )}
-              <ul className="space-y-1">
-                {check.flags.map((f, i) => (
-                  <li key={i} className={f.level === "bad" ? "text-red-300" : f.level === "warn" ? "text-amber-300" : "text-emerald-300"}>
-                    {f.level === "ok" ? "✓" : "⚠"} {f.text}
-                  </li>
-                ))}
-                {check.flags.length === 0 && <li className="text-zinc-400">No red flags found.</li>}
-              </ul>
+              <div className="flex flex-wrap gap-1.5">
+                {check.flags.map((f, i) => <Chip key={i} tone={f.level === "bad" ? "bad" : f.level === "warn" ? "warn" : "good"}>{f.text}</Chip>)}
+                {check.flags.length === 0 && <Chip tone="good">No red flags found</Chip>}
+              </div>
             </>
           )}
-          <button onClick={() => setFlow(!flow)} className="w-full rounded-xl border border-sky-500/40 bg-sky-500/10 py-2 font-semibold text-sky-200">
-            {flow ? "Hide money flow" : "📈 Who's buying and selling? (live)"}
+          <button onClick={() => setFlow(!flow)}
+            className="w-full rounded-xl bg-sky-400/10 py-3 font-semibold text-sky-200 ring-1 ring-inset ring-sky-400/30 active:bg-sky-400/20">
+            {flow ? "Hide money flow" : "Who’s buying and selling? · Live"}
           </button>
           {flow && <Flow mint={b.mint} pool={b.topPool?.address} />}
           <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Not financial advice.</p>
@@ -101,80 +153,147 @@ function BagCard({ b }: { b: Bag }) {
   );
 }
 
-function Stat({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="rounded-xl bg-zinc-800/60 px-3 py-2">
-      <div className="text-[11px] uppercase tracking-wide text-zinc-500">{k}</div>
-      <div className="font-semibold">{v}</div>
-    </div>
-  );
-}
-
 export default function App() {
+  const params = new URLSearchParams(location.search);
+  const [tab, setTab] = useState<"bags" | "watch">(params.get("token") ? "watch" : store.get("tab") === "watch" ? "watch" : "bags");
   const [wallet, setWallet] = useState(() => store.get("wallet"));
   const [bags, setBags] = useState<Bag[] | null>(null);
+  const [cash, setCash] = useState<Cash | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
-  const [token, setToken] = useState(() => new URLSearchParams(location.search).get("token") ?? "");
+  const [token, setToken] = useState(() => params.get("token") ?? "");
   const [watch, setWatch] = useState(token);
+  const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
+
+  useEffect(() => store.set("tab", tab), [tab]);
 
   async function run(w = wallet) {
     const addr = w.trim();
     if (!addr) return;
-    setLoading(true); setErr(""); setBags(null);
+    setLoading(true); setErr(""); setBags(null); setCash(null);
     try {
       const r = await fetch(`/api/bags?wallet=${addr}`);
       const j = await r.json();
       if (!r.ok) throw new Error(j.error);
       store.set("wallet", addr);
       setBags(j.bags);
+      setCash(j.cash ?? null);
     } catch (e) { setErr((e as Error).message); } finally { setLoading(false); }
   }
 
   useEffect(() => {
-    const w = new URLSearchParams(location.search).get("wallet");
-    if (w) { setWallet(w); run(w); }
+    const w = params.get("wallet");
+    if (w) { setWallet(w); setTab("bags"); run(w); }
   }, []);
 
-  const total = bags?.reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
-  const trapped = bags?.filter((b) => verdict(b).label === "Exit trap" || verdict(b).label === "No exit").reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
+  function watchToken(t: string) {
+    const m = t.trim();
+    setToken(m); setWatch(m); setTab("watch");
+    history.replaceState(null, "", m ? `?token=${m}` : location.pathname);
+  }
+  function remember(m: FlowMeta) {
+    setRecent((old) => {
+      const next = [{ mint: m.mint, symbol: m.symbol, image: m.image }, ...old.filter((r) => r.mint !== m.mint)].slice(0, 6);
+      store.set("recent", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  const cashUsd = cash?.usd ?? 0;
+  const tokensUsd = bags?.reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
+  const total = tokensUsd + cashUsd;
+  const trapped = bags?.filter((b) => verdict(b).tone === "bad").reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
+  const pct = total ? ((total - trapped) / total) * 100 : 0;
+  const empty = bags && bags.length === 0 && !cashUsd;
 
   return (
-    <main className="mx-auto max-w-xl px-4 pb-16 pt-10">
-      <h1 className="text-5xl font-black tracking-tight">Sell<span className="text-emerald-400">?</span></h1>
-      <p className="mt-2 text-zinc-400">Your bags say one number. The pool says another. See what you can actually get out.</p>
-
-      <form onSubmit={(e) => { e.preventDefault(); run(); }} className="mt-6 flex gap-2">
-        <input value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="Paste a Solana wallet address"
-          className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 outline-none focus:border-emerald-500" />
-        <button disabled={loading} className="rounded-xl bg-emerald-500 px-5 font-bold text-black disabled:opacity-50">
-          {loading ? "…" : "Check"}
-        </button>
-      </form>
-
-      {err && <p className="mt-4 text-red-300">{err}</p>}
-
-      <form onSubmit={(e) => { e.preventDefault(); const t = token.trim(); setWatch(t); history.replaceState(null, "", t ? `?token=${t}` : location.pathname); }} className="mt-3 flex gap-2">
-        <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Or watch any token live (paste its address)"
-          className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 outline-none focus:border-sky-500" />
-        <button className="rounded-xl bg-sky-500 px-5 font-bold text-black">Watch</button>
-      </form>
-      {watch && <div className="mt-4"><Flow mint={watch} onClose={() => { setWatch(""); setToken(""); history.replaceState(null, "", location.pathname); }} /></div>}
-
-      {bags && (
-        <section className="mt-6 space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            <Stat k="On paper" v={usd(total)} />
-            <Stat k="Stuck in thin pools" v={usd(trapped)} />
+    <div className="min-h-screen pb-20">
+      <header className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
+          <div className="font-display text-2xl font-bold tracking-tight">Sell<span className="text-emerald-400">?</span></div>
+          <div className="flex rounded-full bg-white/[0.05] p-1 ring-1 ring-inset ring-white/[0.06]">
+            {(["bags", "watch"] as const).map((t) => (
+              <button key={t} onClick={() => setTab(t)}
+                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${tab === t ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}>
+                {t === "bags" ? "My bags" : "Watch"}
+              </button>
+            ))}
           </div>
-          {bags.length === 0 && <p className="text-zinc-400">No priced tokens in this wallet.</p>}
-          {bags.map((b) => <BagCard key={b.mint} b={b} />)}
-        </section>
-      )}
+        </div>
+      </header>
 
-      <footer className="mt-12 text-center text-xs text-zinc-500">
-        Data provided by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko</a>
-      </footer>
-    </main>
+      <main className="mx-auto max-w-xl px-4 pt-6">
+        {tab === "bags" && (
+          <>
+            <h1 className="font-display text-[34px] font-bold leading-tight tracking-tight">Can you actually exit your bags?</h1>
+            <p className="mt-2 text-zinc-400">Your wallet says one number. The pools say another.</p>
+            <form onSubmit={(e) => { e.preventDefault(); run(); }} className="mt-5 flex gap-2">
+              <input value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="Paste a Solana wallet address"
+                className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-emerald-400/60" />
+              <button disabled={loading} className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-50">
+                {loading ? "Checking…" : "Check"}
+              </button>
+            </form>
+            {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
+
+            {loading && <div className="mt-6 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-2xl bg-white/[0.03]" />)}</div>}
+
+            {bags && (
+              <section className="mt-6 space-y-3">
+                {empty ? (
+                  <p className="rounded-2xl bg-white/[0.03] p-5 text-zinc-400 ring-1 ring-inset ring-white/[0.06]">Nothing priced in this wallet yet.</p>
+                ) : (
+                  <div className="rounded-2xl bg-gradient-to-br from-emerald-400/[0.12] to-white/[0.02] p-5 ring-1 ring-inset ring-white/[0.08]">
+                    <div className="flex items-end justify-between gap-4">
+                      <div>
+                        <div className="text-xs font-medium uppercase tracking-wider text-zinc-400">On paper</div>
+                        <div className="num font-display text-4xl font-bold">{usd(total)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-xs font-medium uppercase tracking-wider text-zinc-400">Stuck in thin pools</div>
+                        <div className={`num font-display text-2xl font-semibold ${trapped ? "text-red-300" : "text-zinc-300"}`}>{usd(trapped)}</div>
+                      </div>
+                    </div>
+                    <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-red-400/30">
+                      <div className="bg-emerald-400" style={{ width: `${pct}%` }} />
+                    </div>
+                    <div className="mt-2 text-sm text-zinc-400">{pct.toFixed(0)}% of this wallet can get out clean</div>
+                  </div>
+                )}
+                {cash && cash.rows.length > 0 && <CashCard cash={cash} />}
+                {bags.map((b) => <BagCard key={b.mint} b={b} />)}
+              </section>
+            )}
+          </>
+        )}
+
+        {tab === "watch" && (
+          <>
+            <h1 className="font-display text-[34px] font-bold leading-tight tracking-tight">Who’s really moving this coin?</h1>
+            <p className="mt-2 text-zinc-400">Every buy and sell, the wallets behind them, and whether the price agrees.</p>
+            <form onSubmit={(e) => { e.preventDefault(); watchToken(token); }} className="mt-5 flex gap-2">
+              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste a token address"
+                className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-sky-400/60" />
+              <button className="rounded-xl bg-sky-400 px-5 font-semibold text-zinc-950 active:bg-sky-300">Watch</button>
+            </form>
+            {recent.length > 0 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                {recent.map((r) => (
+                  <button key={r.mint} onClick={() => watchToken(r.mint)}
+                    className={`flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm font-semibold ring-1 ring-inset ${watch === r.mint ? "bg-sky-400/15 text-sky-200 ring-sky-400/40" : "bg-white/[0.04] text-zinc-300 ring-white/[0.08]"}`}>
+                    <Logo src={r.image} symbol={r.symbol} size={24} />{r.symbol}
+                  </button>
+                ))}
+              </div>
+            )}
+            {watch && <div className="mt-5"><Flow key={watch} mint={watch} onMeta={remember} onClose={() => watchToken("")} /></div>}
+          </>
+        )}
+
+        <footer className="mt-12 text-center text-xs text-zinc-500">
+          Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko</a> and Helius · Not financial advice
+        </footer>
+      </main>
+    </div>
   );
 }
