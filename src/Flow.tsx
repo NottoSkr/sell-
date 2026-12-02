@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
-type Meta = { pool: string; symbol: string; name: string; price: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
 
@@ -144,6 +144,9 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
   return (
     <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-sm">
       <div className="flex items-center gap-2">
+        {meta.image
+          ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
+          : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-bold">{meta.symbol} money flow</div>
           <div className="text-xs text-zinc-500">
