@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
+export type FlowMeta = { mint: string; symbol: string; image: string | null };
 type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
@@ -50,7 +51,7 @@ function byWallet(trades: Trade[]) {
   return [...m.values()];
 }
 
-export default function Flow({ mint, pool, onClose }: { mint: string; pool?: string; onClose?: () => void }) {
+export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; pool?: string; onClose?: () => void; onMeta?: (m: FlowMeta) => void }) {
   const [trades, setTrades] = useState<Trade[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [tags, setTags] = useState<Tags | null>(null);
@@ -72,6 +73,7 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
         if (dead) return;
         poolRef.current = j.pool;
         setMeta(j);
+        onMeta?.({ mint, symbol: j.symbol, image: j.image ?? null });
         setTrades(j.trades);
       } catch (e) { if (!dead) setErr((e as Error).message); }
     })();
@@ -123,7 +125,7 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
     if (a?.firstSeen && Date.now() - a.firstSeen < 3 * DAY) out.push("🆕 New wallet");
     else if (a && a.txs < 25) out.push("🆕 Barely used");
     if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 ${repeat.get(w)} buys`);
-    return out.length ? <span className="text-[11px] text-sky-300">{out.join(" · ")}</span> : null;
+    return out.length ? <span className="text-[11px] font-medium text-sky-300">{out.join(" · ")}</span> : null;
   }
 
   // money and price disagree? say so plainly
@@ -138,41 +140,50 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
     return null;
   }, [stats]);
 
-  if (err) return <div className="rounded-2xl border border-red-500/40 p-4 text-red-300">{err}</div>;
-  if (!meta) return <div className="rounded-2xl border border-zinc-800 p-4 text-zinc-400">Loading every trade from the last 24h…</div>;
+  if (err) return <div className="rounded-2xl bg-red-400/10 p-4 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</div>;
+  if (!meta) return (
+    <div className="space-y-3 rounded-2xl bg-zinc-900/70 p-4 ring-1 ring-white/[0.07]">
+      <div className="text-sm text-zinc-400">Pulling every trade from the last 24h…</div>
+      <div className="grid grid-cols-4 gap-1.5">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>
+      <div className="h-40 animate-pulse rounded-xl bg-white/[0.03]" />
+    </div>
+  );
 
   return (
-    <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-sm">
+    <section className="space-y-4 rounded-2xl bg-zinc-900/70 p-4 text-sm ring-1 ring-white/[0.07]">
       <div className="flex items-center gap-2">
         {meta.image
           ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
           : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
         <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-bold">{meta.symbol} money flow</div>
+          <div className="truncate font-display text-xl font-bold">{meta.symbol} <span className="text-zinc-400">money flow</span></div>
           <div className="text-xs text-zinc-500">
             {trades.length.toLocaleString()} trades · {meta.complete ? "full 24h" : `last ${meta.coveredHours.toFixed(1)}h`} ·{" "}
             <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
           </div>
         </div>
-        <button onClick={() => setLive(!live)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${live ? "border-emerald-500/50 text-emerald-300" : "border-zinc-700 text-zinc-400"}`}>
-          {live ? "● Live" : "Paused"}
+        <button onClick={() => setLive(!live)} className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
+          <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? "Live" : "Paused"}
         </button>
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
 
-      {alert && <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">⚠ {alert.text}</div>}
+      {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
 
       <div className="grid grid-cols-4 gap-1.5">
         {stats.map((s) => (
-          <div key={s.k} className="rounded-xl bg-zinc-800/60 px-2 py-2 text-center">
-            <div className="text-[11px] text-zinc-500">{s.k}</div>
-            <div className={`font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
-            <div className="text-[10px] text-zinc-500">{s.buyers}🟢 {s.sellers}🔴</div>
-            {s.change != null && <div className={`text-[10px] ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>price {s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
+          <div key={s.k} className="rounded-xl bg-white/[0.03] px-2 py-2.5 text-center ring-1 ring-inset ring-white/[0.06]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
+            <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
+            <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
+              <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
+            </div>
+            <div className="num mt-1 text-[10px] text-zinc-500">{s.buyers} in · {s.sellers} out</div>
+            {s.change != null && <div className={`num text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>price {s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-zinc-500">Net = dollars bought minus dollars sold. 🟢🔴 = how many wallets bought vs sold.</p>
+      <p className="text-[11px] text-zinc-500">Net = dollars bought minus sold. Bar = share of dollars buying (green) vs selling (red). In / out = wallets.</p>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />
@@ -180,12 +191,12 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
       </div>
 
       <div>
-        <div className="mb-1 font-semibold">Biggest single trades</div>
+        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Biggest single trades</div>
         {biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}
       </div>
 
       <div>
-        <div className="mb-1 font-semibold">Live tape</div>
+        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Live tape</div>
         {trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}
       </div>
 
@@ -199,12 +210,12 @@ export default function Flow({ mint, pool, onClose }: { mint: string; pool?: str
 function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<typeof byWallet>; Tag: (p: { w: string }) => ReactNode }) {
   return (
     <div>
-      <div className="mb-1 font-semibold">{title}</div>
+      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{title}</div>
       {rows.length === 0 && <div className="text-zinc-500">None yet.</div>}
       {rows.map((r) => (
-        <div key={r.w} className="flex items-center justify-between gap-2 border-b border-zinc-800/70 py-1.5">
+        <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
           <div className="min-w-0">
-            <a className="font-mono text-zinc-300 underline decoration-zinc-700" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
+            <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
             <div><Tag w={r.w} /></div>
           </div>
           <div className="text-right">
@@ -220,10 +231,10 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
 function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode; flash?: boolean }) {
   const big = x.usd >= BIG;
   return (
-    <div className={`flex items-center justify-between gap-2 border-b border-zinc-800/70 py-1.5 ${big ? (x.k === "b" ? "bg-emerald-500/10" : "bg-red-500/10") : ""} ${flash ? "animate-pulse" : ""}`}>
+    <div className={`flex items-center justify-between gap-2 border-b border-white/[0.05] border-l-2 py-2 pl-2.5 pr-1 ${x.k === "b" ? "border-l-emerald-400" : "border-l-red-400"} ${big ? (x.k === "b" ? "bg-emerald-400/[0.07]" : "bg-red-400/[0.07]") : ""} ${flash ? "flash" : ""}`}>
       <div className="min-w-0">
         <span className={x.k === "b" ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{x.k === "b" ? "BUY" : "SELL"}</span>{" "}
-        <a className="font-mono text-zinc-300 underline decoration-zinc-700" href={`https://solscan.io/account/${x.w}`} target="_blank" rel="noreferrer">{short(x.w)}</a>
+        <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${x.w}`} target="_blank" rel="noreferrer">{short(x.w)}</a>
         <div><Tag w={x.w} /></div>
       </div>
       <div className="text-right">
