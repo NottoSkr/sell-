@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Flow from "./Flow";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -34,6 +35,7 @@ function BagCard({ b }: { b: Bag }) {
   const [open, setOpen] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
   const [err, setErr] = useState("");
+  const [flow, setFlow] = useState(false);
   const v = verdict(b);
 
   async function toggle() {
@@ -88,6 +90,10 @@ function BagCard({ b }: { b: Bag }) {
               </ul>
             </>
           )}
+          <button onClick={() => setFlow(!flow)} className="w-full rounded-xl border border-sky-500/40 bg-sky-500/10 py-2 font-semibold text-sky-200">
+            {flow ? "Hide money flow" : "📈 Who's buying and selling? (live)"}
+          </button>
+          {flow && <Flow mint={b.mint} pool={b.topPool?.address} />}
           <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Not financial advice.</p>
         </div>
       )}
@@ -109,6 +115,8 @@ export default function App() {
   const [bags, setBags] = useState<Bag[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [token, setToken] = useState(() => new URLSearchParams(location.search).get("token") ?? "");
+  const [watch, setWatch] = useState(token);
 
   async function run(w = wallet) {
     const addr = w.trim();
@@ -145,6 +153,13 @@ export default function App() {
       </form>
 
       {err && <p className="mt-4 text-red-300">{err}</p>}
+
+      <form onSubmit={(e) => { e.preventDefault(); const t = token.trim(); setWatch(t); history.replaceState(null, "", t ? `?token=${t}` : location.pathname); }} className="mt-3 flex gap-2">
+        <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Or watch any token live (paste its address)"
+          className="min-w-0 flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 outline-none focus:border-sky-500" />
+        <button className="rounded-xl bg-sky-500 px-5 font-bold text-black">Watch</button>
+      </form>
+      {watch && <div className="mt-4"><Flow mint={watch} onClose={() => { setWatch(""); setToken(""); history.replaceState(null, "", location.pathname); }} /></div>}
 
       {bags && (
         <section className="mt-6 space-y-3">

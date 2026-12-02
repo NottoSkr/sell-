@@ -1,0 +1,232 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+// Live money flow for one token: who's buying, who's selling, and whether the price agrees.
+type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
+type Meta = { pool: string; symbol: string; name: string; price: number | null; complete: boolean; coveredHours: number };
+type Holder = { owner: string; pct: number | null; rank: number };
+type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
+
+const DAY = 24 * 3600 * 1000;
+const WINDOWS = [
+  { k: "5m", ms: 5 * 60 * 1000 },
+  { k: "1h", ms: 3600 * 1000 },
+  { k: "6h", ms: 6 * 3600 * 1000 },
+  { k: "24h", ms: DAY },
+];
+const BIG = 1000; // highlight trades at or above this many dollars
+
+const usd = (n: number) => {
+  const a = Math.abs(n), s = n < 0 ? "−" : "";
+  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
+};
+const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
+const ago = (t: number) => {
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  return s < 60 ? `${s | 0}s` : s < 3600 ? `${(s / 60) | 0}m` : `${(s / 3600) | 0}h`;
+};
+const key = (x: Trade) => x.tx + x.w + x.usd;
+
+function windowStats(trades: Trade[], ms: number) {
+  const since = Date.now() - ms;
+  const w = trades.filter((x) => x.t >= since);
+  let buy = 0, sell = 0;
+  const buyers = new Set<string>(), sellers = new Set<string>();
+  for (const x of w) {
+    if (x.k === "b") { buy += x.usd; buyers.add(x.w); } else { sell += x.usd; sellers.add(x.w); }
+  }
+  // trades are newest first: compare the oldest priced trade in the window to the newest
+  const priced = w.filter((x) => x.p);
+  const change = priced.length > 1 ? priced[0].p! / priced[priced.length - 1].p! - 1 : null;
+  return { buy, sell, net: buy - sell, buyers: buyers.size, sellers: sellers.size, n: w.length, change };
+}
+
+function byWallet(trades: Trade[]) {
+  const m = new Map<string, { w: string; net: number; buys: number; sells: number; bought: number; sold: number }>();
+  for (const x of trades) {
+    const r = m.get(x.w) ?? { w: x.w, net: 0, buys: 0, sells: 0, bought: 0, sold: 0 };
+    if (x.k === "b") { r.net += x.usd; r.buys++; r.bought += x.usd; } else { r.net -= x.usd; r.sells++; r.sold += x.usd; }
+    m.set(x.w, r);
+  }
+  return [...m.values()];
+}
+
+export default function Flow({ mint, pool, onClose }: { mint: string; pool?: string; onClose?: () => void }) {
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [meta, setMeta] = useState<Meta | null>(null);
+  const [tags, setTags] = useState<Tags | null>(null);
+  const [err, setErr] = useState("");
+  const [live, setLive] = useState(true);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const [, tick] = useState(0);
+  const poolRef = useRef(pool ?? "");
+
+  // first load: the whole last 24h
+  useEffect(() => {
+    let dead = false;
+    setTrades([]); setMeta(null); setTags(null); setErr("");
+    (async () => {
+      try {
+        const r = await fetch(`/api/flow?mint=${mint}&pool=${pool ?? ""}`);
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error);
+        if (dead) return;
+        poolRef.current = j.pool;
+        setMeta(j);
+        setTrades(j.trades);
+      } catch (e) { if (!dead) setErr((e as Error).message); }
+    })();
+    return () => { dead = true; };
+  }, [mint, pool]);
+
+  // live: pull anything newer every 10 seconds
+  useEffect(() => {
+    if (!live || !meta) return;
+    const id = setInterval(async () => {
+      const newest = trades[0]?.t ?? Date.now() - 60000;
+      try {
+        const r = await fetch(`/api/flow?mint=${mint}&pool=${poolRef.current}&since=${newest}`);
+        const j = await r.json();
+        if (!r.ok || !j.trades?.length) return tick((n) => n + 1);
+        setTrades((old) => {
+          const seen = new Set(old.map(key));
+          const add = (j.trades as Trade[]).filter((x) => !seen.has(key(x)));
+          if (add.length) setFresh(new Set(add.map(key)));
+          const cut = Date.now() - DAY;
+          return [...add, ...old].filter((x) => x.t >= cut).sort((a, b) => b.t - a.t);
+        });
+        if (j.price) setMeta((m) => (m ? { ...m, price: j.price } : m));
+      } catch { /* try again next tick */ }
+    }, 10000);
+    return () => clearInterval(id);
+  }, [live, meta, trades, mint]);
+
+  const stats = useMemo(() => WINDOWS.map((w) => ({ ...w, ...windowStats(trades, w.ms) })), [trades]);
+  const wallets = useMemo(() => byWallet(trades), [trades]);
+  const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
+  const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
+  const biggest = useMemo(() => [...trades].sort((a, b) => b.usd - a.usd).slice(0, 6), [trades]);
+  const repeat = useMemo(() => new Map(wallets.map((x) => [x.w, x.buys])), [wallets]);
+
+  // tag the wallets that matter most (Helius), once the trades are in
+  useEffect(() => {
+    if (!meta || tags) return;
+    const ws = [...new Set([...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
+    fetch(`/api/tags?mint=${mint}&w=${ws.join(",")}`).then((r) => r.json()).then((j) => j.holders && setTags(j)).catch(() => {});
+  }, [meta, buyers, sellers, biggest, tags, mint]);
+
+  const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
+  function Tag({ w }: { w: string }) {
+    const out: string[] = [];
+    const h = holderOf.get(w);
+    if (h) out.push(`🐋 Top ${h.rank} holder${h.pct != null ? ` (${h.pct.toFixed(1)}%)` : ""}`);
+    const a = tags?.wallets?.[w];
+    if (a?.firstSeen && Date.now() - a.firstSeen < 3 * DAY) out.push("🆕 New wallet");
+    else if (a && a.txs < 25) out.push("🆕 Barely used");
+    if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 ${repeat.get(w)} buys`);
+    return out.length ? <span className="text-[11px] text-sky-300">{out.join(" · ")}</span> : null;
+  }
+
+  // money and price disagree? say so plainly
+  const alert = useMemo(() => {
+    for (const s of stats.slice(1, 3)) {
+      if (s.change == null || s.n < 10) continue;
+      if (s.net > 0 && s.change < -0.01)
+        return { tone: "amber", text: `Last ${s.k}: buyers are up ${usd(s.net)} net, but price is down ${(s.change * -100).toFixed(1)}%. Lots of small sells are soaking up a few big buys. Holders may be selling into a whale.` };
+      if (s.net < 0 && s.change > 0.01)
+        return { tone: "amber", text: `Last ${s.k}: price is up ${(s.change * 100).toFixed(1)}% while sellers are out ${usd(-s.net)} net. Thin buying is lifting the price. That can reverse fast.` };
+    }
+    return null;
+  }, [stats]);
+
+  if (err) return <div className="rounded-2xl border border-red-500/40 p-4 text-red-300">{err}</div>;
+  if (!meta) return <div className="rounded-2xl border border-zinc-800 p-4 text-zinc-400">Loading every trade from the last 24h…</div>;
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-sm">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-lg font-bold">{meta.symbol} money flow</div>
+          <div className="text-xs text-zinc-500">
+            {trades.length.toLocaleString()} trades · {meta.complete ? "full 24h" : `last ${meta.coveredHours.toFixed(1)}h`} ·{" "}
+            <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
+          </div>
+        </div>
+        <button onClick={() => setLive(!live)} className={`rounded-full border px-3 py-1 text-xs font-semibold ${live ? "border-emerald-500/50 text-emerald-300" : "border-zinc-700 text-zinc-400"}`}>
+          {live ? "● Live" : "Paused"}
+        </button>
+        {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
+      </div>
+
+      {alert && <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">⚠ {alert.text}</div>}
+
+      <div className="grid grid-cols-4 gap-1.5">
+        {stats.map((s) => (
+          <div key={s.k} className="rounded-xl bg-zinc-800/60 px-2 py-2 text-center">
+            <div className="text-[11px] text-zinc-500">{s.k}</div>
+            <div className={`font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
+            <div className="text-[10px] text-zinc-500">{s.buyers}🟢 {s.sellers}🔴</div>
+            {s.change != null && <div className={`text-[10px] ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>price {s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-zinc-500">Net = dollars bought minus dollars sold. 🟢🔴 = how many wallets bought vs sold.</p>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />
+        <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />
+      </div>
+
+      <div>
+        <div className="mb-1 font-semibold">Biggest single trades</div>
+        {biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}
+      </div>
+
+      <div>
+        <div className="mb-1 font-semibold">Live tape</div>
+        {trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}
+      </div>
+
+      <p className="text-[11px] text-zinc-500">
+        Main pool trades via CoinGecko, wallet tags via Helius. Updates every 10s. Not financial advice.
+      </p>
+    </section>
+  );
+}
+
+function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<typeof byWallet>; Tag: (p: { w: string }) => ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1 font-semibold">{title}</div>
+      {rows.length === 0 && <div className="text-zinc-500">None yet.</div>}
+      {rows.map((r) => (
+        <div key={r.w} className="flex items-center justify-between gap-2 border-b border-zinc-800/70 py-1.5">
+          <div className="min-w-0">
+            <a className="font-mono text-zinc-300 underline decoration-zinc-700" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
+            <div><Tag w={r.w} /></div>
+          </div>
+          <div className="text-right">
+            <div className={r.net >= 0 ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{usd(r.net)}</div>
+            <div className="text-[10px] text-zinc-500">{r.buys} buys · {r.sells} sells</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode; flash?: boolean }) {
+  const big = x.usd >= BIG;
+  return (
+    <div className={`flex items-center justify-between gap-2 border-b border-zinc-800/70 py-1.5 ${big ? (x.k === "b" ? "bg-emerald-500/10" : "bg-red-500/10") : ""} ${flash ? "animate-pulse" : ""}`}>
+      <div className="min-w-0">
+        <span className={x.k === "b" ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{x.k === "b" ? "BUY" : "SELL"}</span>{" "}
+        <a className="font-mono text-zinc-300 underline decoration-zinc-700" href={`https://solscan.io/account/${x.w}`} target="_blank" rel="noreferrer">{short(x.w)}</a>
+        <div><Tag w={x.w} /></div>
+      </div>
+      <div className="text-right">
+        <a href={`https://solscan.io/tx/${x.tx}`} target="_blank" rel="noreferrer" className={`font-semibold ${big ? "text-white" : "text-zinc-300"}`}>{usd(x.usd)}</a>
+        <div className="text-[10px] text-zinc-500">{ago(x.t)} ago</div>
+      </div>
+    </div>
+  );
+}
