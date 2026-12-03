@@ -1,6 +1,9 @@
-# Sell?
+# coinfyi
 
-Can you actually exit your bags? Paste a Solana wallet and see, for every token:
+Live at [coinfyi.xyz](https://coinfyi.xyz). See who’s really moving any Solana coin: live buys and sells, top traders, wallet tags, and a warning when money and price disagree.
+
+
+**My bags:** can you actually exit? Paste a Solana wallet and see, for every token:
 
 - **Exit estimate** — how big a price hit selling your whole bag would cause, and how much you can sell before a 5% hit, from the main pool's depth.
 - **Liquidity moves** — liquidity added vs pulled from the main pool over the last 7 days (PumpSwap and Meteora DAMM v2 pools).
