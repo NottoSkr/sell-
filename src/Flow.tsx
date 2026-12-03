@@ -4,7 +4,7 @@ import { openSwap, SWAP_FEE_NOTE } from "./swap";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
 
@@ -18,8 +18,17 @@ const WINDOWS = [
 const BIG = 1000; // highlight trades at or above this many dollars
 
 const usd = (n: number) => {
-  const a = Math.abs(n), s = n < 0 ? "−" : "";
+  const a = Math.abs(n), s = n < 0 && a >= 0.5 ? "−" : "";
   return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
+};
+// how long ago a token started trading, in plain words
+const age = (t: number) => {
+  const d = (Date.now() - t) / 864e5;
+  if (d < 1 / 24) return `${Math.max(1, Math.round(d * 1440))} min old`;
+  if (d < 1) return `${Math.round(d * 24)}h old`;
+  if (d < 60) return `${Math.round(d)} days old`;
+  if (d < 730) return `${Math.round(d / 30.4)} months old`;
+  return `${(d / 365).toFixed(1)} years old`;
 };
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 const ago = (t: number) => {
@@ -174,7 +183,12 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
           : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
         <div className="min-w-0 flex-1">
-          <div className="truncate font-display text-xl font-bold">{meta.symbol} <span className="text-zinc-400">money flow</span></div>
+          <div className="flex items-baseline gap-1.5 font-display text-xl font-bold"><span className="min-w-0 truncate">{meta.symbol}</span><span className="shrink-0 text-zinc-400">money flow</span></div>
+          {meta.launched && (
+            <div className={`text-xs font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
+              🕒 {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""}
+            </div>
+          )}
           <div className="text-xs text-zinc-500">
             {trades.length.toLocaleString()} trades · {meta.complete ? "full 24h" : `last ${meta.coveredHours.toFixed(1)}h`} ·{" "}
             <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
