@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import Flow, { type FlowMeta } from "./Flow";
+import { openSwap, SWAP_FEE_NOTE } from "./swap";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -141,6 +142,11 @@ function BagCard({ b }: { b: Bag }) {
               </div>
             </>
           )}
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => openSwap(b.mint, "sell")} className="rounded-xl bg-red-400/90 py-3 font-semibold text-zinc-950 active:bg-red-300">Sell {b.symbol}</button>
+            <button onClick={() => openSwap(b.mint, "buy")} className="rounded-xl bg-emerald-400 py-3 font-semibold text-zinc-950 active:bg-emerald-300">Buy more</button>
+          </div>
+          {SWAP_FEE_NOTE && <p className="-mt-1 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
           <button onClick={() => setFlow(!flow)}
             className="w-full rounded-xl bg-sky-400/10 py-3 font-semibold text-sky-200 ring-1 ring-inset ring-sky-400/30 active:bg-sky-400/20">
             {flow ? "Hide money flow" : "Who’s buying and selling? · Live"}
@@ -222,9 +228,6 @@ export default function App() {
         </div>
       </header>
 
-      <div className="border-b border-emerald-400/20 bg-emerald-400/10 px-4 py-2 text-center text-[13px] font-medium text-emerald-200">
-        Buy and sell swaps go live this afternoon. Building between shifts, check back tonight 🔥
-      </div>
       <main className="mx-auto max-w-xl px-4 pt-6">
         {tab === "bags" && (
           <>

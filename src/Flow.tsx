@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { openSwap, SWAP_FEE_NOTE } from "./swap";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -184,6 +185,12 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         </button>
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
+        <button onClick={() => openSwap(mint, "sell")} className="rounded-xl bg-white/[0.06] py-2.5 font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">Sell {meta.symbol}</button>
+      </div>
+      {SWAP_FEE_NOTE && <p className="-mt-2 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
 
       {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
 

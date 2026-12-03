@@ -19,3 +19,13 @@ body {
 .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; background: currentColor; animation: ping-soft 1.6s ease-out infinite; }
 @keyframes flash-in { from { background-color: rgba(92, 200, 245, 0.18) } to { background-color: transparent } }
 .flash { animation: flash-in 1.4s ease-out; }
+
+/* Jupiter swap box, in Sell? colors */
+:root {
+  --jupiter-plugin-primary: 52, 211, 153;
+  --jupiter-plugin-background: 11, 13, 16;
+  --jupiter-plugin-primaryText: 242, 243, 238;
+  --jupiter-plugin-warning: 251, 191, 36;
+  --jupiter-plugin-interactive: 30, 35, 43;
+  --jupiter-plugin-module: 20, 24, 30;
+}
