@@ -222,6 +222,9 @@ export default function App() {
         </div>
       </header>
 
+      <div className="border-b border-emerald-400/20 bg-emerald-400/10 px-4 py-2 text-center text-[13px] font-medium text-emerald-200">
+        Buy and sell swaps go live this afternoon. Building between shifts, check back tonight 🔥
+      </div>
       <main className="mx-auto max-w-xl px-4 pt-6">
         {tab === "bags" && (
           <>
