@@ -10,7 +10,7 @@ const FEE = Number(import.meta.env.VITE_JUP_FEE_BPS ?? 50);
 
 const BPS = Math.min(255, Math.max(50, FEE));
 // shown under the buttons so users always know the fee before they swap
-export const SWAP_FEE_NOTE = REF ? `Swaps by Jupiter · includes a ${(BPS / 100).toFixed(2).replace(/0$/, "")}% Sell? fee` : "";
+export const SWAP_FEE_NOTE = REF ? `Swaps by Jupiter · includes a ${(BPS / 100).toFixed(2).replace(/0$/, "")}% coinfyi fee` : "";
 
 export function openSwap(mint: string, side: "buy" | "sell") {
   if (!window.Jupiter) { window.open(`https://jup.ag/swap/${side === "buy" ? `SOL-${mint}` : `${mint}-SOL`}`, "_blank"); return; }
