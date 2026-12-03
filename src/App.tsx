@@ -210,7 +210,7 @@ export default function App() {
     <div className="min-h-screen pb-20">
       <header className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
-          <div className="font-display text-2xl font-bold tracking-tight">Sell<span className="text-emerald-400">?</span></div>
+          <div className="font-display text-2xl font-bold tracking-tight">coin<span className="text-emerald-400">fyi</span></div>
           <div className="flex rounded-full bg-white/[0.05] p-1 ring-1 ring-inset ring-white/[0.06]">
             {(["bags", "watch"] as const).map((t) => (
               <button key={t} onClick={() => setTab(t)}
