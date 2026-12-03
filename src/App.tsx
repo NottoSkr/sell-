@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Flow, { type FlowMeta } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
+import Install from "./Install";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -300,6 +301,7 @@ export default function App() {
           Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko</a> and Helius · Not financial advice
         </footer>
       </main>
+      <Install />
     </div>
   );
 }
