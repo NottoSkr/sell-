@@ -138,6 +138,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
+  const [view, setView] = useState<"traders" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
   const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
@@ -240,6 +242,16 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
 
+      {meta.pool && (
+        <div className="-mx-1 h-[300px] overflow-hidden rounded-xl ring-1 ring-white/[0.06]">
+          <iframe
+            title={`${meta.symbol} chart`}
+            src={`https://www.geckoterminal.com/solana/pools/${meta.pool}?embed=1&info=0&swaps=0&grayscale=0&light_chart=0&bg_color=0b0d10`}
+            className="h-full w-full" frameBorder={0} loading="lazy" allow="clipboard-write"
+          />
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
         <button onClick={() => openSwap(mint, "sell")} className="rounded-xl bg-white/[0.06] py-2.5 font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">Sell {meta.symbol}</button>
@@ -261,10 +273,19 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-zinc-500">Net = dollars bought minus sold. Bar = share of dollars buying (green) vs selling (red). In / out = wallets.</p>
+      <button onClick={() => setHelp(!help)} className="-mt-2 text-[11px] text-zinc-500 underline decoration-zinc-700 underline-offset-2">{help ? "Hide help" : "What do these mean?"}</button>
+      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin; “won 5 of 8 coins” = its record on other coins we’ve tracked. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
-      <div>
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Top traders (24h profit)</div>
+      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
+        {([["traders", "Top traders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setView(k)}
+            className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>
+            {label}{k === "live" && live ? " •" : ""}
+          </button>
+        ))}
+      </div>
+
+      {view === "traders" && <div>
         {winners.length === 0 && <div className="text-zinc-500">No wallet has both bought and sold at a profit yet.</div>}
         {winners.map((r, i) => (
           <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
@@ -286,26 +307,15 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700">{short(r.w)} {usd(r.pnl)}</button>)}
           </div>
         )}
-        <p className="mt-1 text-[10px] text-zinc-500">Profit from trades in the last 24h, with any leftover tokens valued at today’s price. Wallets that only bought or only sold aren’t ranked. “Bought 70× today” = how many times it bought this coin. “Won 5 of 8 coins” = its record on other coins we’ve tracked: how many it made money on.</p>
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />
-        <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />
-      </div>
-
-      <div>
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Biggest single trades</div>
-        {biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}
-      </div>
-
-      <div>
-        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Live tape</div>
-        {trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}
-      </div>
+      {view === "buyers" && <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />}
+      {view === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
+      {view === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
+      {view === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
 
       <p className="text-[11px] text-zinc-500">
-        Main pool trades: Data by CoinGecko API. Wallet tags via Helius. Updates every 10s. Not financial advice.
+        Chart by GeckoTerminal. Trades: data by CoinGecko API. Wallet tags via Helius. Updates every 10s. Not financial advice.
       </p>
     </section>
   );
