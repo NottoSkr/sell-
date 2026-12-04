@@ -29,3 +29,14 @@ body {
   --jupiter-plugin-interactive: 30, 35, 43;
   --jupiter-plugin-module: 20, 24, 30;
 }
+
+/* trending ticker: slow scroll, pauses while touched; plain swipe list if reduced motion */
+@keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.ticker { mask-image: linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
+.ticker-track { animation: ticker 45s linear infinite; }
+.ticker:hover .ticker-track, .ticker:active .ticker-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .ticker { overflow-x: auto; }
+  .ticker-track { animation: none; }
+  .ticker-track > [aria-hidden] { display: none; }
+}

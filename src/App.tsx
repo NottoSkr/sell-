@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import Flow, { type FlowMeta } from "./Flow";
+import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
+import Trending from "./Trending";
 import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
 
@@ -110,7 +111,7 @@ function BagCard({ b }: { b: Bag }) {
         <Logo src={b.image} symbol={b.symbol} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-display text-[17px] font-semibold">{b.symbol}</div>
-          <div className="num text-sm text-zinc-400">{usd(b.value)}</div>
+          <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}</div>
         </div>
         <Chip tone={v.tone}>{v.label}</Chip>
         <span className={`text-zinc-500 transition ${open ? "rotate-180" : ""}`}>⌄</span>
@@ -230,6 +231,7 @@ export default function App() {
             ))}
           </div>
         </div>
+        <Trending onPick={(m) => { watchToken(m); scrollTo({ top: 0, behavior: "smooth" }); }} />
       </header>
 
       <main className="mx-auto max-w-xl px-4 pt-6">
