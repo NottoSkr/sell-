@@ -298,7 +298,7 @@ export default function App() {
         )}
 
         <footer className="mt-12 text-center text-xs text-zinc-500">
-          Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko</a> and Helius · Not financial advice
+          Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> and Helius · Not financial advice
         </footer>
       </main>
       <Install />
