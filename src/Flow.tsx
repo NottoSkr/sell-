@@ -7,6 +7,7 @@ type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: n
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
 type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
+type PumpName = { name: string; image: string | null; x: string | null; followers: number | null };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
 
 const DAY = 24 * 3600 * 1000;
@@ -20,6 +21,7 @@ const BIG = 1000; // highlight trades at or above this many dollars
 
 const usd = (n: number) => {
   const a = Math.abs(n), s = n < 0 && a >= 0.5 ? "−" : "";
+  if (a > 0 && a < 1) return "<$1";
   return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
 };
 // how long ago a token started trading, in plain words
@@ -79,6 +81,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [trades, setTrades] = useState<Trade[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [tags, setTags] = useState<Tags | null>(null);
+  const [names, setNames] = useState<Record<string, PumpName | null>>({});
   const [err, setErr] = useState("");
   const [live, setLive] = useState(true);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -143,10 +146,19 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     tagsAsked.current = mint;
     const ws = [...new Set([...winners, ...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
     getJson<Tags>(`/api/tags?mint=${encodeURIComponent(mint)}&w=${ws.join(",")}`).then((j) => j.holders && setTags(j)).catch(() => {});
+    // names from the wallet owners' own Pump.fun profiles (no profile = no name)
+    if (ws.length) getJson<{ names: Record<string, PumpName | null> }>(`/api/names?w=${ws.join(",")}`).then((j) => setNames(j.names ?? {})).catch(() => {});
   }, [meta, buyers, sellers, biggest, tags, mint, winners]);
 
   const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
   function Tag({ w }: { w: string }) {
+    const n = names[w];
+    const named = n ? (
+      <a href={`https://pump.fun/profile/${w}`} target="_blank" rel="noreferrer" title="From this wallet's own Pump.fun profile"
+        className="mr-1.5 text-[11px] font-semibold text-amber-200 underline decoration-amber-200/30 underline-offset-2">
+        👤 {n.name}{n.x ? ` · @${n.x}` : ""}
+      </a>
+    ) : null;
     const out: string[] = [];
     const h = holderOf.get(w);
     if (h) out.push(`🐋 Top ${h.rank} holder${h.pct != null ? ` (${h.pct.toFixed(1)}%)` : ""}`);
@@ -154,7 +166,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     if (a?.firstSeen && Date.now() - a.firstSeen < 3 * DAY) out.push("🆕 New wallet");
     else if (a && a.txs < 25) out.push("🆕 Barely used");
     if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 ${repeat.get(w)} buys`);
-    return out.length ? <span className="text-[11px] font-medium text-sky-300">{out.join(" · ")}</span> : null;
+    if (!named && !out.length) return null;
+    return <>{named}{out.length > 0 && <span className="text-[11px] font-medium text-sky-300">{out.join(" · ")}</span>}</>;
   }
 
   // money and price disagree? say so plainly
