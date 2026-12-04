@@ -194,6 +194,7 @@ export default function App() {
   const [tokenErr, setTokenErr] = useState("");
   function watchToken(t: string) {
     const m = t.trim();
+    if (!m && tab === "watch" && !watch) { setTokenErr("Paste a token address, or tap BONK or WIF below to try it."); return; }
     if (m && !isAddress(m)) { setTokenErr("That doesn’t look like a Solana token address. Paste the mint address (32–44 letters and numbers)."); return; }
     setTokenErr("");
     setToken(m); setWatch(m); setTab("watch");
@@ -293,7 +294,7 @@ export default function App() {
               <button className="rounded-xl bg-sky-400 px-5 font-semibold text-zinc-950 active:bg-sky-300">Watch</button>
             </form>
             {tokenErr && <p className="mt-3 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{tokenErr}</p>}
-            {!watch && recent.length === 0 && (
+            {!watch && (
               <div className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
                 Try one:
                 {EXAMPLES.map((x) => (
