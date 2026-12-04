@@ -7,7 +7,7 @@ import { openWallet } from "./WalletRecord";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; change24?: number | null; launched?: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 // short track record from /api/wallet?ws=
 type Badge = { coins: number; wins: number; losses: number; earlyBuys: number; medianHoldMin: number | null; flips: number };
@@ -112,27 +112,73 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     return () => { dead = true; };
   }, [mint, pool]);
 
-  // live: pull anything newer every 10 seconds
+  // newest trade time, readable from timers without re-creating them
+  const newestRef = useRef(0);
+  newestRef.current = trades[0]?.t ?? 0;
+  const [streaming, setStreaming] = useState(false);
+
+  // merge new trades in (skips ones we already have), flash them, keep 24h
+  const addTrades = (list: Trade[]) => {
+    if (!list.length) return;
+    setTrades((old) => {
+      const seen = new Set(old.map(key));
+      const add = list.filter((x) => !seen.has(key(x)));
+      if (!add.length) return old;
+      setFresh(new Set(add.map(key)));
+      const cut = Date.now() - DAY;
+      return [...add, ...old].filter((x) => x.t >= cut).sort((a, b) => b.t - a.t);
+    });
+  };
+
+  // catch up on anything newer than what we have (used by polling and after a reconnect)
+  const catchUp = async () => {
+    const newest = newestRef.current || Date.now() - 60000;
+    try {
+      const r = await fetch(`/api/flow?mint=${mint}&pool=${poolRef.current}&since=${newest}`);
+      const j = await r.json();
+      if (r.ok && j.trades?.length) addTrades(j.trades);
+      if (r.ok && j.price) setMeta((m) => (m ? { ...m, price: j.price } : m));
+    } catch { /* next try */ }
+    tick((n) => n + 1);
+  };
+
+  // live stream: trades pushed the moment they happen (see api/stream.ts)
+  const metaReady = !!meta;
+  const base = meta?.base !== false;
   useEffect(() => {
-    if (!live || !meta) return;
-    const id = setInterval(async () => {
-      const newest = trades[0]?.t ?? Date.now() - 60000;
-      try {
-        const r = await fetch(`/api/flow?mint=${mint}&pool=${poolRef.current}&since=${newest}`);
-        const j = await r.json();
-        if (!r.ok || !j.trades?.length) return tick((n) => n + 1);
-        setTrades((old) => {
-          const seen = new Set(old.map(key));
-          const add = (j.trades as Trade[]).filter((x) => !seen.has(key(x)));
-          if (add.length) setFresh(new Set(add.map(key)));
-          const cut = Date.now() - DAY;
-          return [...add, ...old].filter((x) => x.t >= cut).sort((a, b) => b.t - a.t);
-        });
-        if (j.price) setMeta((m) => (m ? { ...m, price: j.price } : m));
-      } catch { /* try again next tick */ }
-    }, 10000);
+    if (!live || !metaReady || !poolRef.current) return;
+    let ws: WebSocket | null = null, dead = false, delay = 1000, timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/stream`);
+      ws.onopen = () => ws?.send(JSON.stringify({ pool: poolRef.current, base }));
+      ws.onmessage = (e) => {
+        let m: any;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === "live") { setStreaming(true); delay = 1000; catchUp(); }
+        else if (m.type === "down") setStreaming(false);
+        else if (m.type === "trade") {
+          const { type: _, ...t } = m;
+          addTrades([t as Trade]);
+          if (t.p) setMeta((x) => (x ? { ...x, price: t.p } : x));
+        }
+      };
+      ws.onclose = () => {
+        setStreaming(false);
+        if (dead) return;
+        timer = setTimeout(connect, delay);          // 1s, 2s, 4s … 30s
+        delay = Math.min(delay * 2, 30000);
+      };
+    };
+    connect();
+    return () => { dead = true; clearTimeout(timer); ws?.close(); setStreaming(false); };
+  }, [live, metaReady, mint, base]);
+
+  // backup: if the stream isn't up, check every 10 seconds instead
+  useEffect(() => {
+    if (!live || !metaReady || streaming) return;
+    const id = setInterval(catchUp, 10000);
     return () => clearInterval(id);
-  }, [live, meta, trades, mint]);
+  }, [live, metaReady, streaming, mint]);
 
   const stats = useMemo(() => WINDOWS.map((w) => ({ ...w, ...windowStats(trades, w.ms) })), [trades]);
   const wallets = useMemo(() => byWallet(trades), [trades]);
@@ -237,7 +283,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           </div>
         </div>
         <button onClick={() => setLive(!live)} className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
-          <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? "Live" : "Paused"}
+          <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? (streaming ? "Live" : "Live · 10s") : "Paused"}
         </button>
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
@@ -315,7 +361,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {view === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
 
       <p className="text-[11px] text-zinc-500">
-        Chart by GeckoTerminal. Trades: data by CoinGecko API. Wallet tags via Helius. Updates every 10s. Not financial advice.
+        Chart by GeckoTerminal. Trades: data by CoinGecko API. Wallet tags via Helius. Live trades streamed from CoinGecko (10s checks as backup). Not financial advice.
       </p>
     </section>
   );
