@@ -173,11 +173,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     const a = tags?.wallets?.[w];
     if (a?.firstSeen && Date.now() - a.firstSeen < 3 * DAY) out.push("🆕 New wallet");
     else if (a && a.txs < 25) out.push("🆕 Barely used");
-    if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 ${repeat.get(w)} buys`);
+    if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 bought ${repeat.get(w)}× today`);
     const b = recs[w];
     if (b) {
       const decided = b.wins + b.losses;
-      if (decided >= 3) out.push(`${b.wins / decided >= 0.5 ? "🏆" : "📉"} ${b.wins}/${decided} wins`);
+      if (decided >= 3) out.push(`${b.wins / decided >= 0.5 ? "🏆" : "📉"} won ${b.wins} of ${decided} coins`);
       if (b.flips >= 3 && b.medianHoldMin != null && b.medianHoldMin < 5) out.push("⚡ flipper");
       if (b.coins >= 3 && b.earlyBuys / b.coins >= 0.5) out.push("🎯 early buyer");
     }
@@ -286,7 +286,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700">{short(r.w)} {usd(r.pnl)}</button>)}
           </div>
         )}
-        <p className="mt-1 text-[10px] text-zinc-500">Profit from trades in the last 24h, with any leftover tokens valued at today’s price. Wallets that only bought or only sold aren’t ranked.</p>
+        <p className="mt-1 text-[10px] text-zinc-500">Profit from trades in the last 24h, with any leftover tokens valued at today’s price. Wallets that only bought or only sold aren’t ranked. “Bought 70× today” = how many times it bought this coin. “Won 5 of 8 coins” = its record on other coins we’ve tracked: how many it made money on.</p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
