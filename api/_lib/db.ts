@@ -7,7 +7,7 @@ const url = process.env.DATABASE_URL;
 export const sql = url ? neon(url) : null;
 
 let ready: Promise<unknown> | null = null;
-function setup() {
+export function setup() {
   if (!sql) return null;
   ready ??= (async () => {
     await sql.query(`CREATE TABLE IF NOT EXISTS trades (
@@ -23,8 +23,35 @@ function setup() {
     )`);
     await sql.query(`CREATE INDEX IF NOT EXISTS trades_wallet ON trades (wallet, at)`);
     await sql.query(`CREATE INDEX IF NOT EXISTS trades_mint ON trades (mint, at)`);
+    // coin names and pictures, so a wallet's record can say "BONK" instead of a mint address
+    await sql.query(`CREATE TABLE IF NOT EXISTS tokens (
+      mint text PRIMARY KEY,
+      symbol text,
+      image text,
+      launched timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
   })().catch((e) => { ready = null; throw e; });
   return ready;
+}
+
+export async function saveToken(mint: string, symbol: string | null, image: string | null, launched: number | null) {
+  if (!sql) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO tokens (mint, symbol, image, launched) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (mint) DO UPDATE SET symbol = COALESCE(EXCLUDED.symbol, tokens.symbol),
+       image = COALESCE(EXCLUDED.image, tokens.image), launched = COALESCE(tokens.launched, EXCLUDED.launched), updated_at = now()`,
+    [mint, symbol, image, launched ? new Date(launched).toISOString() : null],
+  );
+}
+
+/** Newest saved trade time for a coin (ms), so the collector only asks for what's new. */
+export async function lastSaved(mint: string): Promise<number | null> {
+  if (!sql) return null;
+  await setup();
+  const [r]: any = await sql.query(`SELECT max(at) AS at FROM trades WHERE mint = $1`, [mint]);
+  return r?.at ? Date.parse(r.at) : null;
 }
 
 type T = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };

@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
+import { openWallet } from "./WalletRecord";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
 type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
+// short track record from /api/wallet?ws=
+type Badge = { coins: number; wins: number; losses: number; earlyBuys: number; medianHoldMin: number | null; flips: number };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
 
 const DAY = 24 * 3600 * 1000;
@@ -81,6 +84,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [trades, setTrades] = useState<Trade[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [tags, setTags] = useState<Tags | null>(null);
+  const [recs, setRecs] = useState<Record<string, Badge>>({});
   const [err, setErr] = useState("");
   const [live, setLive] = useState(true);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -145,6 +149,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     tagsAsked.current = mint;
     const ws = [...new Set([...winners, ...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
     getJson<Tags>(`/api/tags?mint=${encodeURIComponent(mint)}&w=${ws.join(",")}`).then((j) => j.holders && setTags(j)).catch(() => {});
+    // track-record badges for the wallets that matter, plus the live tape's
+    const rw = [...new Set(ws.concat(trades.slice(0, 20).map((x) => x.w)))].slice(0, 20);
+    if (rw.length) getJson<{ records?: Record<string, Badge> }>(`/api/wallet?ws=${rw.join(",")}`).then((j) => setRecs(j.records ?? {})).catch(() => {});
   }, [meta, buyers, sellers, biggest, tags, mint, winners]);
 
   const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
@@ -163,6 +170,13 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     if (a?.firstSeen && Date.now() - a.firstSeen < 3 * DAY) out.push("🆕 New wallet");
     else if (a && a.txs < 25) out.push("🆕 Barely used");
     if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 ${repeat.get(w)} buys`);
+    const b = recs[w];
+    if (b) {
+      const decided = b.wins + b.losses;
+      if (decided >= 3) out.push(`${b.wins / decided >= 0.5 ? "🏆" : "📉"} ${b.wins}/${decided} wins`);
+      if (b.flips >= 3 && b.medianHoldMin != null && b.medianHoldMin < 5) out.push("⚡ flipper");
+      if (b.coins >= 3 && b.earlyBuys / b.coins >= 0.5) out.push("🎯 early buyer");
+    }
     if (!named && !out.length) return null;
     return <>{named}{out.length > 0 && <span className="text-[11px] font-medium text-sky-300">{out.join(" · ")}</span>}</>;
   }
@@ -243,7 +257,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             <div className="flex min-w-0 items-center gap-2.5">
               <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
               <div className="min-w-0">
-                <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
+                <button onClick={() => openWallet(r.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(r.w)}</button>
                 <div><Tag w={r.w} /></div>
               </div>
             </div>
@@ -255,7 +269,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         ))}
         {losers.length > 0 && (
           <div className="mt-2 text-[11px] text-zinc-500">
-            Worst: {losers.map((r) => <a key={r.w} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)} {usd(r.pnl)}</a>)}
+            Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700">{short(r.w)} {usd(r.pnl)}</button>)}
           </div>
         )}
         <p className="mt-1 text-[10px] text-zinc-500">Profit from trades in the last 24h, with any leftover tokens valued at today’s price. Wallets that only bought or only sold aren’t ranked.</p>
@@ -291,7 +305,7 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
       {rows.map((r) => (
         <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
           <div className="min-w-0">
-            <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${r.w}`} target="_blank" rel="noreferrer">{short(r.w)}</a>
+            <button onClick={() => openWallet(r.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(r.w)}</button>
             <div><Tag w={r.w} /></div>
           </div>
           <div className="text-right">
@@ -310,7 +324,7 @@ function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode
     <div className={`flex items-center justify-between gap-2 border-b border-white/[0.05] border-l-2 py-2 pl-2.5 pr-1 ${x.k === "b" ? "border-l-emerald-400" : "border-l-red-400"} ${big ? (x.k === "b" ? "bg-emerald-400/[0.07]" : "bg-red-400/[0.07]") : ""} ${flash ? "flash" : ""}`}>
       <div className="min-w-0">
         <span className={x.k === "b" ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{x.k === "b" ? "BUY" : "SELL"}</span>{" "}
-        <a className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2" href={`https://solscan.io/account/${x.w}`} target="_blank" rel="noreferrer">{short(x.w)}</a>
+        <button onClick={() => openWallet(x.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(x.w)}</button>
         <div><Tag w={x.w} /></div>
       </div>
       <div className="text-right">

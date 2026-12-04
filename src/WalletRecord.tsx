@@ -1,0 +1,111 @@
+import { useEffect, useState } from "react";
+import { getJson } from "./util";
+import { KOLS } from "./kols";
+
+// A wallet's track record, built from the trades coinfyi has saved.
+type Coin = {
+  mint: string; symbol: string | null; image: string | null; bought: number; sold: number; pnl: number;
+  holdingUsd: number; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
+};
+type Rec = {
+  coins: number; wins: number; losses: number; pnl: number; earlyBuys: number; medianHoldMin: number | null;
+  flips: number; trades: number; firstSeen: string | null;
+};
+
+/** Open a wallet's record from anywhere: openWallet("<address>") */
+export const openWallet = (w: string) => window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
+
+const usd = (n: number) => {
+  const a = Math.abs(n), s = n < 0 ? "−" : n > 0 ? "+" : "";
+  if (a > 0 && a < 1) return `${s}<$1`;
+  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
+};
+const hold = (m: number | null) => (m == null ? "—" : m < 1 ? "<1 min" : m < 60 ? `${Math.round(m)} min` : m < 1440 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} days`);
+const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
+
+function Stat({ k, v, tone }: { k: string; v: string; tone?: "good" | "bad" }) {
+  return (
+    <div className="rounded-xl bg-white/[0.03] px-3 py-2.5 ring-1 ring-inset ring-white/[0.06]">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">{k}</div>
+      <div className={`num mt-0.5 font-display text-[17px] font-semibold ${tone === "good" ? "text-emerald-300" : tone === "bad" ? "text-red-300" : "text-zinc-100"}`}>{v}</div>
+    </div>
+  );
+}
+
+export default function WalletRecord() {
+  const [w, setW] = useState("");
+  const [data, setData] = useState<{ record: Rec | null; coins: Coin[] } | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    const on = (e: Event) => setW((e as CustomEvent<string>).detail);
+    window.addEventListener("coinfyi:wallet", on);
+    return () => window.removeEventListener("coinfyi:wallet", on);
+  }, []);
+
+  useEffect(() => {
+    if (!w) return;
+    setData(null); setErr("");
+    getJson(`/api/wallet?w=${encodeURIComponent(w)}`).then(setData).catch((e) => setErr((e as Error).message));
+  }, [w]);
+
+  if (!w) return null;
+  const kol = KOLS[w];
+  const r = data?.record;
+  const decided = r ? r.wins + r.losses : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center" onClick={() => setW("")}>
+      <div className="max-h-[88vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-[#0f1216] p-5 ring-1 ring-white/10 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Track record</div>
+            <div className="truncate font-display text-2xl font-bold">{kol ? `👤 ${kol.name}` : short(w)}</div>
+            <div className="text-xs text-zinc-500">
+              {kol?.x && <a className="mr-2 text-amber-200 underline" href={`https://x.com/${kol.x}`} target="_blank" rel="noreferrer">@{kol.x}</a>}
+              <a className="font-mono underline" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)} on Solscan</a>
+            </div>
+          </div>
+          <button onClick={() => setW("")} className="px-2 text-xl text-zinc-500">✕</button>
+        </div>
+
+        {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
+        {!data && !err && <div className="mt-4 space-y-2">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
+
+        {data && !r && <p className="mt-4 text-zinc-400">coinfyi hasn’t seen this wallet buy anything yet. Records fill in as it trades coins coinfyi tracks.</p>}
+
+        {r && (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Stat k="Profit / loss" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
+              <Stat k="Wins" v={decided ? `${r.wins} of ${decided}` : "—"} tone={decided && r.wins / decided >= 0.5 ? "good" : decided ? "bad" : undefined} />
+              <Stat k="Early buys" v={r.coins ? `${r.earlyBuys} of ${r.coins}` : "—"} />
+              <Stat k="Typical hold" v={hold(r.medianHoldMin)} />
+            </div>
+            <p className="mt-2 text-[11px] text-zinc-500">
+              Early buy = bought in a coin’s first hour. Typical hold = time from first buy to first sell. Coins still held are valued at the latest price coinfyi saw.
+            </p>
+
+            <div className="mt-4 mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin</div>
+            {data.coins.map((c) => (
+              <div key={c.mint} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  {c.image ? <img src={c.image} alt="" className="h-8 w-8 shrink-0 rounded-full" /> : <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{c.symbol ?? short(c.mint)} {c.early && <span className="text-[11px] text-sky-300">⚡ early</span>}</div>
+                    <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.sold).replace("+", "")}{c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
+                  </div>
+                </div>
+                <div className={`num shrink-0 font-display font-semibold ${c.pnl > 0 ? "text-emerald-300" : c.pnl < 0 ? "text-red-300" : "text-zinc-400"}`}>{usd(c.pnl)}</div>
+              </div>
+            ))}
+          </>
+        )}
+
+        <p className="mt-4 text-[11px] text-zinc-500">
+          From trades coinfyi has seen{r?.firstSeen ? ` since ${new Date(r.firstSeen).toLocaleDateString()}` : ""}, main pool only. Not this wallet’s full history. Not financial advice.
+        </p>
+      </div>
+    </div>
+  );
+}

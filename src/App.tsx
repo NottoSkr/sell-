@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Flow, { type FlowMeta } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
+import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
 
 type Bag = {
@@ -324,6 +325,7 @@ export default function App() {
         </footer>
       </main>
       <Install />
+      <WalletRecord />
     </div>
   );
 }
