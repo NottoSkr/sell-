@@ -1,0 +1,94 @@
+// Wallet track records from the trades coinfyi has saved.
+// Honest limits: only trades coinfyi has seen (main pool of coins people opened or that were trending,
+// since Dec 3 2026). Coins still held are valued at the latest price coinfyi saw.
+import { sql } from "./db.js";
+
+export type CoinResult = {
+  mint: string; symbol: string | null; image: string | null;
+  bought: number; sold: number; pnl: number; holdingUsd: number;
+  buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
+};
+export type WalletRecord = {
+  wallet: string; coins: number; wins: number; losses: number; pnl: number;
+  earlyBuys: number; medianHoldMin: number | null; flips: number; trades: number;
+  best: CoinResult | null; worst: CoinResult | null; firstSeen: string | null;
+};
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** Per wallet, per coin results. `detail` keeps the coin list (wallet page); badges only need totals. */
+export async function records(wallets: string[]): Promise<Map<string, { rec: WalletRecord; coins: CoinResult[] }>> {
+  const out = new Map<string, { rec: WalletRecord; coins: CoinResult[] }>();
+  if (!sql || !wallets.length) return out;
+  const rows: any[] = await sql.query(
+    `WITH t AS (SELECT * FROM trades WHERE wallet = ANY($1::text[])),
+     per AS (
+       SELECT wallet, mint,
+         coalesce(sum(usd) FILTER (WHERE side = 'b'), 0) AS bought,
+         coalesce(sum(usd) FILTER (WHERE side = 's'), 0) AS sold,
+         coalesce(sum(usd / price) FILTER (WHERE side = 'b' AND price > 0), 0) AS tok_in,
+         coalesce(sum(usd / price) FILTER (WHERE side = 's' AND price > 0), 0) AS tok_out,
+         count(*) FILTER (WHERE side = 'b') AS buys,
+         count(*) FILTER (WHERE side = 's') AS sells,
+         min(at) FILTER (WHERE side = 'b') AS first_buy,
+         min(at) FILTER (WHERE side = 's') AS first_sell,
+         min(age_h) FILTER (WHERE side = 'b') AS entry_age,
+         min(at) AS first_at, max(at) AS last_at
+       FROM t GROUP BY wallet, mint),
+     last AS (
+       SELECT DISTINCT ON (mint) mint, price FROM trades
+       WHERE mint IN (SELECT mint FROM per) AND price > 0 ORDER BY mint, at DESC)
+     SELECT per.*, last.price AS last_price, tokens.symbol, tokens.image
+     FROM per LEFT JOIN last USING (mint) LEFT JOIN tokens USING (mint)`,
+    [wallets],
+  );
+
+  const byWallet = new Map<string, any[]>();
+  for (const r of rows) byWallet.set(r.wallet, [...(byWallet.get(r.wallet) ?? []), r]);
+
+  for (const [wallet, list] of byWallet) {
+    const coins: CoinResult[] = [];
+    for (const r of list) {
+      const bought = Number(r.bought), sold = Number(r.sold), tin = Number(r.tok_in), tout = Number(r.tok_out);
+      if (Number(r.buys) === 0) continue; // only sells seen: we didn't see the buy, so no result
+      // Sold more than we saw bought? Only count the share of the sale that matches what we saw bought.
+      const matchedSold = tout > tin && tout > 0 ? sold * (tin / tout) : sold;
+      const left = Math.max(0, tin - tout);
+      const holdingUsd = left * (Number(r.last_price) || 0);
+      const pnl = matchedSold + holdingUsd - bought;
+      const fb = r.first_buy ? Date.parse(r.first_buy) : 0, fs = r.first_sell ? Date.parse(r.first_sell) : 0;
+      coins.push({
+        mint: r.mint, symbol: r.symbol ?? null, image: r.image ?? null,
+        bought, sold, pnl, holdingUsd, buys: Number(r.buys), sells: Number(r.sells),
+        holdMin: fb && fs && fs >= fb ? (fs - fb) / 60000 : null,
+        early: r.entry_age != null && Number(r.entry_age) < 1,
+        lastAt: new Date(r.last_at).toISOString(),
+      });
+    }
+    coins.sort((a, b) => b.pnl - a.pnl);
+    const holds = coins.map((c) => c.holdMin).filter((x): x is number => x != null);
+    const firstSeen = list.reduce((m: string | null, r) => (!m || r.first_at < m ? r.first_at : m), null);
+    out.set(wallet, {
+      coins,
+      rec: {
+        wallet,
+        coins: coins.length,
+        wins: coins.filter((c) => c.pnl > 0).length,
+        losses: coins.filter((c) => c.pnl < 0).length,
+        pnl: coins.reduce((s, c) => s + c.pnl, 0),
+        earlyBuys: coins.filter((c) => c.early).length,
+        medianHoldMin: median(holds),
+        flips: holds.length,
+        trades: list.reduce((s, r) => s + Number(r.buys) + Number(r.sells), 0),
+        best: coins.length && coins[0].pnl > 0 ? coins[0] : null,
+        worst: coins.length && coins[coins.length - 1].pnl < 0 ? coins[coins.length - 1] : null,
+        firstSeen: firstSeen ? new Date(firstSeen).toISOString() : null,
+      },
+    });
+  }
+  return out;
+}
