@@ -2,7 +2,9 @@
 // Every buy and sell on the token's main pool, in USD, with the wallet behind it (CoinGecko onchain trades).
 // No `since`: pages back through the last 24h. With `since`: only trades newer than that (for live refresh).
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { cg, num, poolAddr } from "./_lib/cg.js";
+import { saveTrades } from "./_lib/db.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const DAY = 24 * 3600 * 1000;
@@ -58,6 +60,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const out = trades.filter((t) => t.t > stop).sort((a, b) => b.t - a.t);
     const covered = out.length ? (Date.now() - out[out.length - 1].t) / 3600000 : 0;
+
+    // save to trade history after responding, so lookups never slow down or fail because of it
+    waitUntil(saveTrades(mint, out, meta.launched).catch((e) => console.error("saveTrades", e)));
 
     res.setHeader("Cache-Control", since ? "s-maxage=5, stale-while-revalidate=10" : "s-maxage=30, stale-while-revalidate=60");
     return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, image: meta.image, price: meta.price, launched: meta.launched, trades: out, complete, coveredHours: Math.min(24, covered) });
