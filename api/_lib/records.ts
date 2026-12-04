@@ -1,7 +1,7 @@
 // Wallet track records from the trades coinfyi has saved.
 // Honest limits: only trades coinfyi has seen (main pool of coins people opened or that were trending,
 // since Dec 3 2026). Coins still held are valued at the latest price coinfyi saw.
-import { sql } from "./db.js";
+import { setup, sql } from "./db.js";
 
 export type CoinResult = {
   mint: string; symbol: string | null; image: string | null;
@@ -24,6 +24,7 @@ const median = (xs: number[]) => {
 export async function records(wallets: string[]): Promise<Map<string, { rec: WalletRecord; coins: CoinResult[] }>> {
   const out = new Map<string, { rec: WalletRecord; coins: CoinResult[] }>();
   if (!sql || !wallets.length) return out;
+  await setup(); // make sure the tables exist before reading
   const rows: any[] = await sql.query(
     `WITH t AS (SELECT * FROM trades WHERE wallet = ANY($1::text[])),
      per AS (

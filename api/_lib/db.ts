@@ -7,7 +7,7 @@ const url = process.env.DATABASE_URL;
 export const sql = url ? neon(url) : null;
 
 let ready: Promise<unknown> | null = null;
-function setup() {
+export function setup() {
   if (!sql) return null;
   ready ??= (async () => {
     await sql.query(`CREATE TABLE IF NOT EXISTS trades (
