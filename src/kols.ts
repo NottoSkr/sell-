@@ -4,6 +4,7 @@
 export type Kol = { name: string; x: string };
 
 export const KOLS: Record<string, Kol> = {
+  "6a7igBmQv8i2d6GhojijpVatGrsrMCUXKSNz4gQoDz3v": { name: "Ansem", x: "blknoiz06" },
   "5YRgrP3mjGzrzirYYN5HAQH19cTYREYwGxW6XRJQUzij": { name: "Slingoor", x: "slingoorio" },
   "6DQAGJT7VZPVBsuG4kn3AvpyHCEi7B2RFFvMZdbqQqqP": { name: "Cupsey", x: "Cupseyy" },
   "8MaVa9kdt3NW4Q5HyNAm1X5LbR8PQRVDc1W8NMVK88D5": { name: "Daumen", x: "daumenxyz" },
