@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
+import { KOLS } from "./kols";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
 type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
-type PumpName = { name: string; image: string | null; x: string | null; followers: number | null };
 type Tags = { holders: Holder[]; wallets: Record<string, { txs: number; firstSeen: number | null } | null> };
 
 const DAY = 24 * 3600 * 1000;
@@ -81,7 +81,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [trades, setTrades] = useState<Trade[]>([]);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [tags, setTags] = useState<Tags | null>(null);
-  const [names, setNames] = useState<Record<string, PumpName | null>>({});
   const [err, setErr] = useState("");
   const [live, setLive] = useState(true);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
@@ -146,17 +145,15 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     tagsAsked.current = mint;
     const ws = [...new Set([...winners, ...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
     getJson<Tags>(`/api/tags?mint=${encodeURIComponent(mint)}&w=${ws.join(",")}`).then((j) => j.holders && setTags(j)).catch(() => {});
-    // names from the wallet owners' own Pump.fun profiles (no profile = no name)
-    if (ws.length) getJson<{ names: Record<string, PumpName | null> }>(`/api/names?w=${ws.join(",")}`).then((j) => setNames(j.names ?? {})).catch(() => {});
   }, [meta, buyers, sellers, biggest, tags, mint, winners]);
 
   const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
   function Tag({ w }: { w: string }) {
-    const n = names[w];
+    const n = KOLS[w];
     const named = n ? (
-      <a href={`https://pump.fun/profile/${w}`} target="_blank" rel="noreferrer" title="From this wallet's own Pump.fun profile"
+      <a href={`https://pump.fun/profile/${w}`} target="_blank" rel="noreferrer" title="Known trader: this wallet's own Pump.fun profile links it to their X account"
         className="mr-1.5 text-[11px] font-semibold text-amber-200 underline decoration-amber-200/30 underline-offset-2">
-        👤 {n.name}{n.x ? ` · @${n.x}` : ""}
+        👤 {n.name} · @{n.x}
       </a>
     ) : null;
     const out: string[] = [];
