@@ -30,7 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     waitUntil(Promise.all([saveTrades(mint, out, meta.launched), saveToken(mint, meta.symbol, meta.image, meta.launched)]).catch((e) => console.error("saveTrades", e)));
 
     res.setHeader("Cache-Control", since ? "s-maxage=5, stale-while-revalidate=10" : "s-maxage=30, stale-while-revalidate=60");
-    return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, image: meta.image, price: meta.price, launched: meta.launched, trades: out, complete, coveredHours: Math.min(24, covered) });
+    return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, image: meta.image, price: meta.price, change24: meta.change24, launched: meta.launched, trades: out, complete, coveredHours: Math.min(24, covered) });
   } catch (e) {
     return res.status(502).json({ error: (e as Error).message });
   }

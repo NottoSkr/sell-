@@ -13,7 +13,10 @@ export async function topPool(mint: string) {
     .map((p) => Date.parse(p?.attributes?.pool_created_at ?? ""))
     .filter((t) => t > 0);
   const launched = born.length ? Math.min(...born) : null;
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image, launched };
+  // 24h price change from the main pool
+  const top = ((j.included ?? []) as any[]).find((p) => p?.id === id);
+  const change24 = num(top?.attributes?.price_change_percentage?.h24);
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image, launched, change24 };
 }
 
 function toTrade(d: any, mint: string): Trade | null {

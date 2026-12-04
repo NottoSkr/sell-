@@ -7,7 +7,7 @@ import { openWallet } from "./WalletRecord";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; launched?: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; change24?: number | null; launched?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 // short track record from /api/wallet?ws=
 type Badge = { coins: number; wins: number; losses: number; earlyBuys: number; medianHoldMin: number | null; flips: number };
@@ -36,6 +36,10 @@ const age = (t: number) => {
   if (d < 730) return `${Math.round(d / 30.4)} months old`;
   return `${(d / 365).toFixed(1)} years old`;
 };
+// token price: normal for $1+, more digits for tiny meme-coin prices
+export const fmtPrice = (p: number) =>
+  p >= 1 ? `$${p.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
+  : `$${p.toLocaleString(undefined, { maximumSignificantDigits: 4, maximumFractionDigits: 12 })}`;
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 const ago = (t: number) => {
   const s = Math.max(0, (Date.now() - t) / 1000);
@@ -210,6 +214,16 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-1.5 font-display text-xl font-bold"><span className="min-w-0 truncate">{meta.symbol}</span><span className="shrink-0 text-zinc-400">money flow</span></div>
+          {priceNow != null && (
+            <div className="flex items-baseline gap-2">
+              <span className="num font-display text-2xl font-bold">{fmtPrice(priceNow)}</span>
+              {meta.change24 != null && (
+                <span className={`num rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
+                  {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
+                </span>
+              )}
+            </div>
+          )}
           {meta.launched && (
             <div className={`text-xs font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
               🕒 {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""}
