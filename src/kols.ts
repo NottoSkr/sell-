@@ -1,7 +1,9 @@
 // Known traders, each checked by hand against their own public Pump.fun profile, which links the
 // wallet to their X account. Only wallets whose profile shows a linked X handle go in this list.
+// Exception: entries without `x` were confirmed from the Pump.fun app directly but have no linked X,
+// so only their Pump.fun username is shown.
 // Source for every entry: https://pump.fun/profile/<wallet>. Add more the same way.
-export type Kol = { name: string; x: string };
+export type Kol = { name: string; x?: string };
 
 export const KOLS: Record<string, Kol> = {
   "6a7igBmQv8i2d6GhojijpVatGrsrMCUXKSNz4gQoDz3v": { name: "Ansem", x: "blknoiz06" },
@@ -33,4 +35,5 @@ export const KOLS: Record<string, Kol> = {
   "Fv7ubG15npHzRTKqg8AkAwNNMLaaTgecGWt3yoTmfUWT": { name: "realgainzy", x: "gainzy222" },
   "AAcnkt8u8NgZBAPY5eUTSSc4oeHZNfB6dXsV1yWf8YSC": { name: "CryptoGodJohn", x: "CryptoGodJohn" },
   "24L6uekgvsQRgT41DZRhahEAAVnkseTT7x4qyigC3HvH": { name: "Nexybtw", x: "Nexybtw" },
+  "6DtEedWf9Wk5hA7Xth82Eq441yf5DA4aGLqaQAVfDokm": { name: "alonalon" },
 };

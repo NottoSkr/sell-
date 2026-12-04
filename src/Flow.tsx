@@ -151,9 +151,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   function Tag({ w }: { w: string }) {
     const n = KOLS[w];
     const named = n ? (
-      <a href={`https://pump.fun/profile/${w}`} target="_blank" rel="noreferrer" title="Known trader: this wallet's own Pump.fun profile links it to their X account"
+      <a href={`https://pump.fun/profile/${w}`} target="_blank" rel="noreferrer" title={n.x ? "Known trader: this wallet's own Pump.fun profile links it to their X account" : "This wallet's Pump.fun username"}
         className="mr-1.5 text-[11px] font-semibold text-amber-200 underline decoration-amber-200/30 underline-offset-2">
-        👤 {n.name} · @{n.x}
+        👤 {n.name}{n.x ? ` · @${n.x}` : ""}
       </a>
     ) : null;
     const out: string[] = [];
