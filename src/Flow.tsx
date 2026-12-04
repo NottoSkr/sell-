@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
+import { getJson } from "./util";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -90,9 +91,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     setTrades([]); setMeta(null); setTags(null); setErr("");
     (async () => {
       try {
-        const r = await fetch(`/api/flow?mint=${mint}&pool=${pool ?? ""}`);
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error);
+        const j = await getJson(`/api/flow?mint=${encodeURIComponent(mint)}&pool=${encodeURIComponent(pool ?? "")}`);
         if (dead) return;
         poolRef.current = j.pool;
         setMeta(j);
@@ -136,11 +135,14 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const biggest = useMemo(() => [...trades].sort((a, b) => b.usd - a.usd).slice(0, 6), [trades]);
   const repeat = useMemo(() => new Map(wallets.map((x) => [x.w, x.buys])), [wallets]);
 
-  // tag the wallets that matter most (Helius), once the trades are in
+  // tag the wallets that matter most (Helius), once the trades are in.
+  // Asked once per coin: without the guard this re-fired on every render until the answer came back.
+  const tagsAsked = useRef("");
   useEffect(() => {
-    if (!meta || tags) return;
+    if (!meta || tags || tagsAsked.current === mint) return;
+    tagsAsked.current = mint;
     const ws = [...new Set([...winners, ...buyers, ...sellers].map((x) => x.w).concat(biggest.map((x) => x.w)))].slice(0, 12);
-    fetch(`/api/tags?mint=${mint}&w=${ws.join(",")}`).then((r) => r.json()).then((j) => j.holders && setTags(j)).catch(() => {});
+    getJson<Tags>(`/api/tags?mint=${encodeURIComponent(mint)}&w=${ws.join(",")}`).then((j) => j.holders && setTags(j)).catch(() => {});
   }, [meta, buyers, sellers, biggest, tags, mint, winners]);
 
   const holderOf = useMemo(() => new Map((tags?.holders ?? []).map((h) => [h.owner, h])), [tags]);
@@ -265,7 +267,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       </div>
 
       <p className="text-[11px] text-zinc-500">
-        Main pool trades via CoinGecko, wallet tags via Helius. Updates every 10s. Not financial advice.
+        Main pool trades: Data by CoinGecko API. Wallet tags via Helius. Updates every 10s. Not financial advice.
       </p>
     </section>
   );

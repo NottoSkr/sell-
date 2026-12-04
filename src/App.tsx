@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Flow, { type FlowMeta } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
+import { EXAMPLES, getJson, isAddress } from "./util";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -96,11 +97,9 @@ function BagCard({ b }: { b: Bag }) {
   async function toggle() {
     setOpen(!open);
     if (check || open) return;
+    setErr(""); // retry after an earlier failure
     try {
-      const r = await fetch(`/api/check?mint=${b.mint}&pool=${b.topPool?.address ?? ""}`);
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
-      setCheck(j);
+      setCheck(await getJson<Check>(`/api/check?mint=${encodeURIComponent(b.mint)}&pool=${encodeURIComponent(b.topPool?.address ?? "")}`));
     } catch (e) { setErr((e as Error).message); }
   }
 
@@ -177,11 +176,10 @@ export default function App() {
   async function run(w = wallet) {
     const addr = w.trim();
     if (!addr) return;
+    if (!isAddress(addr)) { setErr("That doesn’t look like a Solana wallet address. It should be 32–44 letters and numbers."); return; }
     setLoading(true); setErr(""); setBags(null); setCash(null);
     try {
-      const r = await fetch(`/api/bags?wallet=${addr}`);
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error);
+      const j = await getJson<{ bags: Bag[]; cash?: Cash }>(`/api/bags?wallet=${encodeURIComponent(addr)}`);
       store.set("wallet", addr);
       setBags(j.bags);
       setCash(j.cash ?? null);
@@ -193,8 +191,11 @@ export default function App() {
     if (w) { setWallet(w); setTab("bags"); run(w); }
   }, []);
 
+  const [tokenErr, setTokenErr] = useState("");
   function watchToken(t: string) {
     const m = t.trim();
+    if (m && !isAddress(m)) { setTokenErr("That doesn’t look like a Solana token address. Paste the mint address (32–44 letters and numbers)."); return; }
+    setTokenErr("");
     setToken(m); setWatch(m); setTab("watch");
     history.replaceState(null, "", m ? `?token=${m}` : location.pathname);
   }
@@ -242,6 +243,14 @@ export default function App() {
               </button>
             </form>
             {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
+            {!bags && !loading && (
+              <p className="mt-3 text-sm text-zinc-500">
+                No wallet handy?{" "}
+                <button onClick={() => watchToken(EXAMPLES[0].mint)} className="font-semibold text-sky-300 underline underline-offset-2">
+                  Watch {EXAMPLES[0].symbol} trade live →
+                </button>
+              </p>
+            )}
 
             {loading && <div className="mt-6 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-2xl bg-white/[0.03]" />)}</div>}
 
@@ -283,6 +292,18 @@ export default function App() {
                 className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-sky-400/60" />
               <button className="rounded-xl bg-sky-400 px-5 font-semibold text-zinc-950 active:bg-sky-300">Watch</button>
             </form>
+            {tokenErr && <p className="mt-3 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{tokenErr}</p>}
+            {!watch && recent.length === 0 && (
+              <div className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
+                Try one:
+                {EXAMPLES.map((x) => (
+                  <button key={x.mint} onClick={() => watchToken(x.mint)}
+                    className="rounded-full bg-white/[0.04] px-3 py-1 font-semibold text-zinc-200 ring-1 ring-inset ring-white/[0.08] active:bg-white/10">
+                    {x.symbol}
+                  </button>
+                ))}
+              </div>
+            )}
             {recent.length > 0 && (
               <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                 {recent.map((r) => (
