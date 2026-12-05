@@ -3,6 +3,7 @@ import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
 import Trending from "./Trending";
+import { useLivePrices } from "./prices";
 import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
 
@@ -166,7 +167,7 @@ export default function App() {
   const params = new URLSearchParams(location.search);
   const [tab, setTab] = useState<"bags" | "watch">(params.get("token") ? "watch" : store.get("tab") === "watch" ? "watch" : "bags");
   const [wallet, setWallet] = useState(() => store.get("wallet"));
-  const [bags, setBags] = useState<Bag[] | null>(null);
+  const [rawBags, setBags] = useState<Bag[] | null>(null);
   const [cash, setCash] = useState<Cash | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
@@ -214,6 +215,12 @@ export default function App() {
   }
 
   const cashUsd = cash?.usd ?? 0;
+  // live prices from CoinGecko's stream: re-value each bag as its price moves
+  const live = useLivePrices(rawBags?.map((b) => b.mint) ?? []);
+  const bags = rawBags?.map((b) => {
+    const l = live.get(b.mint);
+    return l && b.price && b.value != null ? { ...b, price: l.p, value: (b.value * l.p) / b.price } : b;
+  }) ?? null;
   const tokensUsd = bags?.reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
   const total = tokensUsd + cashUsd;
   const trapped = bags?.filter((b) => verdict(b).tone === "bad").reduce((s, b) => s + (b.value ?? 0), 0) ?? 0;
