@@ -35,7 +35,7 @@ export function useInsights(mint: string) {
 
 // wallet button: looks pressable, opens the wallet's track record
 const WalletBtn = ({ w, label }: { w: string; label?: string | null }) => (
-  <button onClick={() => openWallet(w)}
+  <button onClick={() => openWallet(w, label)}
     className="inline-flex max-w-full items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
     <span className="truncate">{label || short(w)}</span><span className="text-zinc-500">›</span>
   </button>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fmtPrice } from "./Flow";
+import { useLivePrices } from "./prices";
 
 // Slim ticker of the top 10 trending Solana tokens. Tap the 🔥 label to switch 1h / 6h / 24h; tap a coin to open it.
 type Dur = "1h" | "6h" | "24h";
@@ -8,6 +9,7 @@ type T = { mint: string; symbol: string; image: string | null; price: number | n
 
 export default function Trending({ onPick }: { onPick: (mint: string) => void }) {
   const [list, setList] = useState<T[]>([]);
+  const live = useLivePrices(list.map((t) => t.mint)); // prices tick live between refreshes
   const [dur, setDur] = useState<Dur>(() => { try { const v = localStorage.getItem("cf-trend") as Dur; return DURS.includes(v) ? v : "24h"; } catch { return "24h"; } });
   useEffect(() => {
     let dead = false;
@@ -23,7 +25,10 @@ export default function Trending({ onPick }: { onPick: (mint: string) => void })
   };
   if (!list.length) return null;
 
-  const chip = (t: T, i: number, copy = false) => (
+  const chip = (raw: T, i: number, copy = false) => {
+    const l = live.get(raw.mint);
+    const t = l ? { ...raw, price: l.p, change24: l.ch ?? raw.change24 } : raw;
+    return (
     <button key={`${copy ? "c" : ""}${t.mint}`} onClick={() => onPick(t.mint)} tabIndex={copy ? -1 : 0} aria-hidden={copy || undefined}
       className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/[0.04] py-1 pl-1 pr-2.5 text-xs ring-1 ring-inset ring-white/[0.06] active:bg-white/10">
       <span className="num w-4 text-center text-[10px] text-zinc-500">{i + 1}</span>
@@ -37,6 +42,7 @@ export default function Trending({ onPick }: { onPick: (mint: string) => void })
       )}
     </button>
   );
+  };
 
   return (
     <div className="mx-auto flex max-w-xl items-center gap-2 px-4 pb-2">

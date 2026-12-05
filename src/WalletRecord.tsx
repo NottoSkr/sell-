@@ -13,7 +13,11 @@ type Rec = {
 };
 
 /** Open a wallet's record from anywhere: openWallet("<address>") */
-export const openWallet = (w: string) => window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
+const nameHint = new Map<string, string>();
+export const openWallet = (w: string, label?: string | null) => {
+  if (label) nameHint.set(w, label);
+  window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
+};
 
 // the coin the user is looking at: its full history is always checked first on the wallet page
 let currentCoin = "";
@@ -38,7 +42,7 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: "good" | "bad" }) {
 
 // swap in CoinGecko's full numbers where we have them, then redo the totals
 const EVEN = 1;
-function upgrade(d: { record: Rec | null; coins: Coin[] }, found: Record<string, { bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; balance: number | null }>) {
+function upgrade(d: { record: Rec | null; coins: Coin[]; label?: string | null }, found: Record<string, { bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; balance: number | null }>) {
   if (!d.record || !Object.keys(found).length) return d;
   const coins = d.coins.map((c) => {
     const f = found[c.mint];
@@ -51,12 +55,12 @@ function upgrade(d: { record: Rec | null; coins: Coin[] }, found: Record<string,
     pnl: coins.reduce((s, c) => s + c.pnl, 0),
     wins: coins.filter((c) => c.pnl >= EVEN).length,
     losses: coins.filter((c) => c.pnl <= -EVEN).length };
-  return { record, coins };
+  return { ...d, record, coins };
 }
 
 export default function WalletRecord() {
   const [w, setW] = useState("");
-  const [data, setData] = useState<{ record: Rec | null; coins: Coin[] } | null>(null);
+  const [data, setData] = useState<{ record: Rec | null; coins: Coin[]; label?: string | null } | null>(null);
   const [err, setErr] = useState("");
   const [fullState, setFullState] = useState<"idle" | "checking" | "done">("idle");
 
@@ -70,7 +74,7 @@ export default function WalletRecord() {
     if (!w) return;
     let dead = false;
     setData(null); setErr(""); setFullState("idle");
-    getJson<{ record: Rec | null; coins: Coin[] }>(`/api/wallet?w=${encodeURIComponent(w)}`)
+    getJson<{ record: Rec | null; coins: Coin[]; label?: string | null }>(`/api/wallet?w=${encodeURIComponent(w)}`)
       .then((d) => {
         if (dead) return;
         setData(d);
@@ -90,6 +94,7 @@ export default function WalletRecord() {
 
   if (!w) return null;
   const kol = KOLS[w];
+  const name = kol ? null : nameHint.get(w) ?? data?.label ?? null; // e.g. a known trader named by CoinGecko
   const r = data?.record;
   const decided = r ? r.wins + r.losses : 0;
 
@@ -99,7 +104,8 @@ export default function WalletRecord() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Track record</div>
-            <div className="truncate font-display text-2xl font-bold">{kol ? `👤 ${kol.name}` : short(w)}</div>
+            <div className="truncate font-display text-2xl font-bold">{kol ? `👤 ${kol.name}` : name ? `👤 ${name}` : short(w)}</div>
+            {name && <div className="text-[11px] text-zinc-500">Name from CoinGecko’s trader list</div>}
             <div className="text-xs text-zinc-500">
               {kol?.x && <a className="mr-2 text-amber-200 underline" href={`https://x.com/${kol.x}`} target="_blank" rel="noreferrer">@{kol.x}</a>}
               <a className="font-mono underline" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)} on Solscan</a>

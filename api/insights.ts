@@ -32,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     };
   }) ?? null;
 
-  if (traders?.length) waitUntil(saveLifetime(mint, traders.map((t: any) => ({ wallet: t.w, bought: t.bought, sold: t.sold, realized: t.realized, unrealized: t.unrealized, buys: t.buys, sells: t.sells, avgBuy: t.avgBuy, balance: t.balance }))).catch(() => {}));
+  if (traders?.length) waitUntil(saveLifetime(mint, traders.map((t: any) => ({ wallet: t.w, label: t.label, bought: t.bought, sold: t.sold, realized: t.realized, unrealized: t.unrealized, buys: t.buys, sells: t.sells, avgBuy: t.avgBuy, balance: t.balance }))).catch(() => {}));
 
   const holderRows = th?.data?.attributes?.holders?.slice(0, 10).map((h: any) => ({
     rank: h.rank as number, w: h.address as string, label: (h.label ?? null) as string | null,
