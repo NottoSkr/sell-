@@ -1,17 +1,26 @@
 import { useEffect, useState } from "react";
 import { fmtPrice } from "./Flow";
 
-// Slim ticker of the top 10 trending Solana tokens (24h). Tap one to open it.
+// Slim ticker of the top 10 trending Solana tokens. Tap the 🔥 label to switch 1h / 6h / 24h; tap a coin to open it.
+type Dur = "1h" | "6h" | "24h";
+const DURS: Dur[] = ["1h", "6h", "24h"];
 type T = { mint: string; symbol: string; image: string | null; price: number | null; change24: number | null };
 
 export default function Trending({ onPick }: { onPick: (mint: string) => void }) {
   const [list, setList] = useState<T[]>([]);
+  const [dur, setDur] = useState<Dur>(() => { try { const v = localStorage.getItem("cf-trend") as Dur; return DURS.includes(v) ? v : "24h"; } catch { return "24h"; } });
   useEffect(() => {
-    const load = () => fetch("/api/trending").then((r) => r.json()).then((j) => j.tokens && setList(j.tokens)).catch(() => {});
+    let dead = false;
+    const load = () => fetch(`/api/trending?duration=${dur}`).then((r) => r.json()).then((j) => !dead && j.tokens && setList(j.tokens)).catch(() => {});
     load();
-    const id = setInterval(load, 5 * 60 * 1000);
-    return () => clearInterval(id);
-  }, []);
+    const id = setInterval(load, dur === "1h" ? 60 * 1000 : 3 * 60 * 1000);
+    return () => { dead = true; clearInterval(id); };
+  }, [dur]);
+  const next = () => {
+    const d = DURS[(DURS.indexOf(dur) + 1) % DURS.length];
+    setDur(d);
+    try { localStorage.setItem("cf-trend", d); } catch { /* private mode */ }
+  };
   if (!list.length) return null;
 
   const chip = (t: T, i: number, copy = false) => (
@@ -31,7 +40,10 @@ export default function Trending({ onPick }: { onPick: (mint: string) => void })
 
   return (
     <div className="mx-auto flex max-w-xl items-center gap-2 px-4 pb-2">
-      <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-zinc-500">🔥 24h</span>
+      <button onClick={next} aria-label={`Trending window ${dur}, tap to change`}
+        className="shrink-0 rounded-full px-1.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">
+        🔥 {dur} <span className="text-zinc-600">⇄</span>
+      </button>
       <div className="ticker min-w-0 flex-1 overflow-hidden">
         <div className="ticker-track flex w-max gap-2">
           {list.map((t, i) => chip(t, i))}
