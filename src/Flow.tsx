@@ -262,6 +262,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-1.5 font-display text-xl font-bold"><span className="min-w-0 truncate">{meta.symbol}</span><span className="shrink-0 text-zinc-400">money flow</span></div>
+          {meta.name && meta.name !== meta.symbol && <div className="truncate text-xs text-zinc-500">{meta.name}</div>}
           {priceNow != null && (
             <div className="flex items-baseline gap-2">
               <span className="num font-display text-2xl font-bold">{fmtPrice(priceNow)}</span>
