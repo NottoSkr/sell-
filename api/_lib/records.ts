@@ -6,6 +6,7 @@ import { setup, sql } from "./db.js";
 export type CoinResult = {
   mint: string; symbol: string | null; image: string | null;
   bought: number; sold: number; pnl: number; holdingUsd: number;
+  matchedSold: number; earlierSold: number; // earlierSold = sales of tokens bought before coinfyi was watching
   buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
 };
 export type WalletRecord = {
@@ -13,6 +14,9 @@ export type WalletRecord = {
   earlyBuys: number; medianHoldMin: number | null; flips: number; trades: number;
   best: CoinResult | null; worst: CoinResult | null; firstSeen: string | null;
 };
+
+// a result within $1 either way counts as breaking even, not a win or a loss
+const EVEN = 1;
 
 const median = (xs: number[]) => {
   if (!xs.length) return null;
@@ -65,6 +69,7 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
       coins.push({
         mint: r.mint, symbol: r.symbol ?? null, image: r.image ?? null,
         bought, sold, pnl, holdingUsd, buys: Number(r.buys), sells: Number(r.sells),
+        matchedSold, earlierSold: Math.max(0, sold - matchedSold),
         holdMin: fb && fs && fs >= fb ? (fs - fb) / 60000 : null,
         early: r.entry_age != null && Number(r.entry_age) < 1,
         lastAt: new Date(r.last_at).toISOString(),
@@ -78,15 +83,15 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
       rec: {
         wallet,
         coins: coins.length,
-        wins: coins.filter((c) => c.pnl > 0).length,
-        losses: coins.filter((c) => c.pnl < 0).length,
+        wins: coins.filter((c) => c.pnl >= EVEN).length,
+        losses: coins.filter((c) => c.pnl <= -EVEN).length,
         pnl: coins.reduce((s, c) => s + c.pnl, 0),
         earlyBuys: coins.filter((c) => c.early).length,
         medianHoldMin: median(holds),
         flips: holds.length,
         trades: list.reduce((s, r) => s + Number(r.buys) + Number(r.sells), 0),
-        best: coins.length && coins[0].pnl > 0 ? coins[0] : null,
-        worst: coins.length && coins[coins.length - 1].pnl < 0 ? coins[coins.length - 1] : null,
+        best: coins.length && coins[0].pnl >= EVEN ? coins[0] : null,
+        worst: coins.length && coins[coins.length - 1].pnl <= -EVEN ? coins[coins.length - 1] : null,
         firstSeen: firstSeen ? new Date(firstSeen).toISOString() : null,
       },
     });
