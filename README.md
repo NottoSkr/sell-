@@ -1,21 +1,203 @@
 # coinfyi
 
-Live at [coinfyi.xyz](https://coinfyi.xyz). See who’s really moving any Solana coin: live buys and sells, top traders, wallet tags, and a warning when money and price disagree.
+Live tape for Solana memecoin traders.
 
+See who’s really moving any Solana coin: every buy and sell on the main pool, net money flow, known KOL and whale tags, and a warning when money and price disagree. Paste a wallet to check whether you can actually exit your bags, with risk flags and an exit estimate from pool depth. Then swap on Jupiter if you decide to.
 
-**My bags:** can you actually exit? Paste a Solana wallet and see, for every token:
+**Live app:** [https://coinfyi.xyz](https://coinfyi.xyz)
+**Repo:** [https://github.com/NottoSkr/sell-](https://github.com/NottoSkr/sell-)
 
-- **Exit estimate** — how big a price hit selling your whole bag would cause, and how much you can sell before a 5% hit, from the main pool's depth.
-- **Liquidity moves** — liquidity added vs pulled from the main pool over the last 7 days (PumpSwap and Meteora DAMM v2 pools).
-- **Risk flags** — honeypot, freeze/mint authority, top-10 holder share, dev holdings, GeckoTerminal score.
+Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/) (CoinGecko API × Superteam on Solana), Dec 2026. Track: **Trading & Financial Markets**.
 
-Built for the Long Tail hackathon (Solana × CoinGecko × Superteam), Dec 2026.
+On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) / [Coingecko API](https://www.coingecko.com/en/api). Follows the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide). Not financial advice.
+
+## Features
+
+- **Live tape (Watch).** Paste a Solana token mint (or tap BONK / WIF to try it). coinfyi loads every trade on that token’s main pool for the last 24 hours, then streams new trades live over Coingecko’s WebSocket as they happen (falling back to a check every 10 seconds if the stream is unavailable). Each row shows buy or sell, the wallet, the USD size, and a Solscan link to the transaction.
+- **Price and chart.** Current price and 24h change at the top of every coin, plus the GeckoTerminal price chart embedded above Buy / Sell. Holdings in My Bags show price per token.
+- **Trending ticker.** A slim row under the header with the top 10 trending Solana coins over 24h (price and 24h change). Tap one to open it. SOL and stablecoins are skipped.
+- **Net flow.** Dollars bought minus sold over 5 minutes, 1 hour, 6 hours, and 24 hours, with a buy/sell share bar, unique wallets in vs out, and the price change over the same window.
+- **Money-vs-price warning.** If buyers are up net but price is down, or sellers are out net but price is up, the UI says so in plain language (for example: lots of small sells soaking up a few big buys). Shown when the 1h or 6h window has at least 10 trades and the disagreement is more than 1%.
+- **KOL and whale tags.** A hand-verified list of known traders (checked against each wallet’s public Pump.fun profile) is labeled on the tape. Helius tags top holders (share of supply), brand-new or barely used wallets, and repeat buyers.
+- **Top traders, biggest buyers and sellers.** Wallets ranked by 24h profit only if they both bought and sold in the window, with leftover tokens marked to the latest price coinfyi saw. Biggest single trades are listed separately. Top traders, buyers, sellers, big trades, and the live tape sit in tabs so the page stays short.
+- **Token age.** When the token’s oldest pool was created, shown on the coin view (with a caution if it’s under a day old).
+- **My Bags.** Paste a Solana wallet. Holdings come from Helius. SOL, wrapped SOL, USDC, and USDT are shown as cash. Other tokens are priced and sized against their main pool. The summary contrasts the on-paper total with the value sitting in thin pools (“Exit trap” / “Sell in pieces” / “Easy exit”).
+- **Exit estimate.** For each bag: estimated price impact of selling the whole bag, and how much USD you could sell before a 5% hit, from a constant-product approximation of the main pool’s USD reserve. These are estimates from pool depth, not a quote. The UI says so.
+- **Risk flags.** On an expanded bag: GeckoTerminal score, holder count, top-10 holder share, honeypot flag, mint and freeze authority, dev holdings, and 7-day liquidity added vs pulled on the main pool (PumpSwap and Meteora DAMM v2 pools only). Flags are labeled bad / warn / ok.
+- **Jupiter swaps.** Buy or Sell opens Jupiter’s swap plugin as a modal (falls back to jup.ag if the plugin hasn’t loaded). The user connects a Solana wallet and signs the transaction in the plugin. An optional referral fee is disclosed under the buttons when configured.
+- **Wallet track records.** Click a wallet on the tape to see wins/losses, early buys (first hour of a coin), typical hold time, and a coin-by-coin result, built only from trades coinfyi has saved. The UI states this is not the wallet’s full history.
+- **Installable.** A lightweight PWA so you can add coinfyi to your home screen.
+
+**Data window:** the live tape covers the last 24 hours (or fewer, if the token is so active that 12 pages of 300 trades don’t reach 24h — the UI shows “full 24h” or “last Xh”). A Neon database stores every trade coinfyi sees, and a 15-minute cron also collects trades on trending Solana coins, so wallet records can grow beyond a single session. That history starts from 3 Dec 2026 and is still being built.
+
+## Track
+
+Entered in **Long Tail: Trading & Financial Markets with Coingecko Data**.
+
+coinfyi is a tool for Solana memecoin traders to see who is actually buying and selling, whether price agrees with the money, whether a bag can be exited, and what risk flags sit on the token — then to size or execute a swap. Numbers are taken from Coingecko onchain data and Solana RPC; exit impact is shown as an estimate; track records disclose their limited sample.
+
+## Setup
+
+Judges: the live app at [https://coinfyi.xyz](https://coinfyi.xyz) is the fastest way to try it. To run the project end to end from this README, use `vercel dev` so the serverless functions in `api/` are served next to the Vite app. Plain `npm run dev` starts only the frontend; `/api/*` calls will fail.
+
+### Requirements
+
+- Node.js 22 or later
+- npm (this repo includes `package-lock.json`)
+- A [Coingecko API](https://www.coingecko.com/en/api) key with onchain access (Analyst or above; hackathon builders can claim complimentary Analyst access from the listing). Live streaming uses Coingecko’s WebSocket API (Basic plan and above); without it, the app falls back to polling.
+- A [Helius](https://www.helius.dev/) API key (Solana mainnet RPC / DAS)
+- [Vercel CLI](https://vercel.com/docs/cli) (`npm i -g vercel`) to run the API routes locally
+- Optional: a Neon Postgres database (`DATABASE_URL`) for trade history and wallet track records. Without it, Watch and My Bags still work; saving and track records are skipped.
+
+### Clone and install
+
+```bash
+git clone https://github.com/NottoSkr/sell-.git
+cd sell-
+npm install
+cp .env.example .env.local
+```
+
+Fill in `.env.local` (see [Environment variables](#environment-variables)). Never commit that file or real keys.
+
+### Run locally
+
+```bash
+npx vercel dev
+```
+
+Open the URL the CLI prints (usually `http://localhost:3000`).
+
+Frontend only, if you are working on UI and already have a deployed API:
+
+```bash
+npm run dev
+```
+
+### Production build
+
+```bash
+npm run build
+npm run preview
+```
+
+`npm run build` typechecks with `tsc --noEmit`, then builds the Vite app. Preview still does not serve `/api/*`.
+
+### Deploy
+
+The production app is deployed on Vercel (live at https://coinfyi.xyz).
+
+1. Import [NottoSkr/sell-](https://github.com/NottoSkr/sell-) into a Vercel project.
+2. Set `COINGECKO_API_KEY` and `HELIUS_API_KEY` in the project’s Environment Variables. Do not prefix them with `VITE_` — that would ship them to the browser.
+3. Optional: connect a Neon database in the Vercel dashboard so `DATABASE_URL` is set automatically. This enables trade history, `/api/stats`, wallet track records, and the collector cron.
+4. Optional: set `CRON_SECRET` so `/api/cron/collect` only accepts Vercel Cron (or a bearer token). If it is unset, the handler accepts requests whose User-Agent starts with `vercel-cron`.
+5. Optional: set `VITE_JUP_REFERRAL` and `VITE_JUP_FEE_BPS` if you want a Jupiter referral fee on in-app swaps. The fee is disclosed in the UI when a referral account is set.
+6. Deploy. `vercel.json` already schedules `GET /api/cron/collect` every 15 minutes.
+
+## Environment variables
+
+Copy `.env.example` to `.env.local` for local development. On Vercel, set the same names in Project → Settings → Environment Variables. Values in this repo are placeholders only.
+
+| Name | Required | Where it is read | Purpose |
+| --- | --- | --- | --- |
+| `COINGECKO_API_KEY` | Yes | Server (`api/_lib/cg.ts`) | Coingecko Pro API key, sent as `x-cg-pro-api-key`. Used for every onchain call. |
+| `HELIUS_API_KEY` | Yes | Server (`api/bags.ts`, `api/tags.ts`) | Helius mainnet RPC key, used to read wallet holdings, top holders, and wallet age. |
+| `DATABASE_URL` | No | Server (`api/_lib/db.ts`) | Neon Postgres connection string. If unset, trade saving and track records are skipped and the rest of the app works as before. |
+| `CRON_SECRET` | No | Server (`api/cron/collect.ts`) | If set, the collector requires `Authorization: Bearer $CRON_SECRET`. |
+| `VITE_JUP_REFERRAL` | No | Client (`src/swap.ts`) | Jupiter referral account. If unset, swaps have no coinfyi fee. |
+| `VITE_JUP_FEE_BPS` | No | Client (`src/swap.ts`) | Referral fee in basis points (default `50` = 0.5%, clamped between 50 and 255). Only used when `VITE_JUP_REFERRAL` is set. |
+
+## How Coingecko API is used
+
+Coingecko API data is the core of the product. All market, pool, trade, token-info, and trending data comes from the **Coingecko Pro onchain API** (GeckoTerminal data), scoped to Solana:
+
+`https://pro-api.coingecko.com/api/v3/onchain/networks/solana`
+
+The key stays on the server (`COINGECKO_API_KEY`). The browser talks only to coinfyi’s `/api/*` routes.
+
+| Endpoint | Used by | What it drives |
+| --- | --- | --- |
+| `GET /tokens/multi/{addresses}?include=top_pools` | `api/bags.ts` | My Bags. Up to 30 mints per call (capped at 93 mints). USD price, name, symbol, image, 24h volume, total reserve, and the top pool’s reserve for exit estimates. SOL is priced via the wrapped-SOL mint. |
+| `GET /tokens/{mint}?include=top_pools` | `api/_lib/trades.ts` (`topPool`), called from `api/flow.ts` | Watch / live flow. Token name, symbol, image, USD price, main pool address, `pool_created_at` on included pools (the oldest is shown as token age), and the main pool’s 24h price change. |
+| `GET /trending_pools?include=base_token&duration=24h` | `api/trending.ts` | Trending ticker. Top 10 Solana coins by 24h trend (deduped by token, SOL and stables skipped) with price and 24h change. Cached 5 minutes. |
+| `wss://stream.coingecko.com/v1` — `OnchainTrade` channel (`set_pools`) | `api/stream.ts` | Live tape. A server-side relay holds one Coingecko WebSocket per function instance, subscribed to the pools people are watching, and pushes each trade (side, USD volume, wallet, signature, price) to the browser the moment it happens. The key never reaches the browser. Disconnects after 30s with no viewers to save credits. |
+| `GET /pools/{pool}/trades?token={mint}&per_page=300` (`cursor` for paging) | `api/_lib/trades.ts` (`fetchTrades`), used by `api/flow.ts` and `api/cron/collect.ts` | The live tape and net-flow windows. Each trade’s side, USD volume, wallet (`tx_from_address`), signature, timestamp, and token USD price. First load pages up to 12 × 300 trades or 24 hours; live refresh asks only for trades newer than the latest one already shown. |
+| `GET /tokens/{mint}/info` | `api/check.ts` | Risk flags on an expanded bag: GeckoTerminal score and details, honeypot, mint/freeze authority, holder count, top-10 distribution, developer holding percentage, and verified status. |
+| `GET /pools/{pool}/liquidity_events?per_page=50` | `api/check.ts` | Liquidity added vs removed on the main pool over the last 7 days, plus the three largest removes. CoinGecko supports this for PumpSwap and Meteora DAMM v2 pools; other pool types return 400 and the UI hides the 7-day row (`supported: false`). |
+| `GET /trending_pools?include=base_token&page=1` | `api/cron/collect.ts` | Background collector (every 15 minutes). Picks up to 10 trending Solana coins (skips SOL and stables) and saves new main-pool trades so wallet track records cover more than the coins a visitor happens to open. |
+
+Derived features that still rest on this data:
+
+- **Money-vs-price warning** compares net USD flow to the price change implied by trade prices in the same window.
+- **Exit estimates** use the top pool’s `reserve_in_usd` (or the token’s `total_reserve_in_usd`) with a constant-product approximation: about half the reserve sits on the side you sell into; selling `V` into depth `D` moves price by roughly `V / (D + V)`.
+- **Wallet track records** are computed from trades originally fetched from the pool-trades endpoint and saved to Postgres, including token age at the time of the trade.
+
+The price chart is GeckoTerminal’s embedded chart for the token’s main pool.
+
+Other APIs (Helius, Jupiter) are supplementary. They do not replace Coingecko for prices, trades, pools, or token info.
+
+## How Solana is used
+
+- **Solana onchain market data.** Every Coingecko call is made on `networks/solana` (network id `solana`): pool trades, pool reserves, token info, liquidity events, and trending Solana pools.
+- **Solana RPC / DAS via Helius** (`https://mainnet.helius-rpc.com`):
+  - `getAssetsByOwner` — fungible tokens and native SOL in a pasted wallet (My Bags).
+  - `getTokenLargestAccounts`, `getTokenSupply`, and `getMultipleAccounts` — top 20 holders and their share of supply, used to tag whales on the tape.
+  - `getSignaturesForAddress` — up to 1,000 recent signatures, used to tag a wallet as new (first transaction visible and less than 3 days old) or barely used (under 25 signatures).
+- **Wallet connect and signed swaps.** Buy / Sell opens the [Jupiter Plugin](https://plugin.jup.ag/plugin-v1.js). The user connects a Solana wallet in that modal and signs a swap transaction. If the plugin is not loaded, the button opens `https://jup.ag/swap/...` instead. No swap is submitted without the user signing.
+- **Explorer links.** Token, wallet, and transaction links go to Solscan (`solscan.io/token`, `/account`, `/tx`).
+
+The project does not deploy its own onchain program. Solana use is onchain data, wallet connection, and user-signed swaps.
+
+## Screenshots
+
+Add two to four images or GIFs under `docs/screenshots/` and replace the placeholders below. Suggested shots (captions can be used as-is):
+
+**1. Watch — live tape, net flow, and a money-vs-price warning**
+
+`docs/screenshots/01-watch-tape-warning.png`
+
+> Watch view for a Solana token: net flow over 5m / 1h / 6h / 24h, a warning when buyers are up net but price is still down, and the live tape with a known KOL tagged on a trade. Data from Coingecko onchain pool trades.
+
+**2. My Bags — on-paper value vs thin-pool exits**
+
+`docs/screenshots/02-my-bags-overview.png`
+
+> A pasted Solana wallet: on-paper total, how much is stuck in thin pools, cash (SOL and stables) vs token bags, and exit verdicts (Easy exit / Sell in pieces / Exit trap). Prices and pool depth from Coingecko; holdings from Helius.
+
+**3. Bag check — exit estimate and risk flags**
+
+`docs/screenshots/03-bag-exit-risk.png`
+
+> One bag expanded: estimated impact of selling the whole bag, max size at a 5% hit, GeckoTerminal score, holders, top-10 share, 7-day liquidity added vs pulled, and risk flags (honeypot, freeze/mint authority, dev holdings). Token info and liquidity events from Coingecko.
+
+**4. Wallet track record**
+
+`docs/screenshots/04-wallet-track-record.png`
+
+> Track record opened from a wallet on the tape: profit/loss, wins, early buys, typical hold, and coin-by-coin results from trades coinfyi has saved (main pool only, since 3 Dec 2026). The footer states this is not the wallet’s full history.
+
+## Built during the Long Tail hackathon (1–15 Dec 2026)
+
+This is a new project, started during the build window. The public repo was created on 1 Dec 2026. There is no pre-hackathon codebase; the section the listing asks for on existing projects (“what was built from 1 Dec onwards”) is the whole product.
+
+Short timeline (America/New_York):
+
+- **1 Dec** — Repo created. v0.1: My Bags exit checker (wallet holdings + Coingecko pool depth).
+- **2 Dec** — Live money flow (tape, net flow, money-vs-price warning); UI refresh; top traders.
+- **3 Dec** — Jupiter Buy/Sell; rename to coinfyi; token age; PWA install; trade-history database (Neon); Coingecko attribution in the footer; known-trader tags; judge-facing try-it buttons and error copy.
+- **3 Dec, evening** — Wallet track records: 15-minute trending-coin collector, record page, and badges on the tape.
+- **4 Dec** — Token price everywhere; top-10 trending ticker; clearer wallet tags; GeckoTerminal chart; tabbed coin view; live trade streaming over Coingecko’s WebSocket.
+
+## Roadmap
+
+- Grow the trade-history database so wallet track records cover more than the last 24 hours and the coins collected since 3 Dec 2026.
+- Keep collecting trending Solana coins on the 15-minute cron, and keep saving every tape a visitor opens.
+- Only claim longer history once the database actually has it. The UI already discloses the current window.
 
 ## Stack
-Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel.
-Data: CoinGecko onchain API (prices, pools, token info, liquidity events) and Helius (wallet holdings).
 
-## Env vars (Vercel)
-See `.env.example`: `COINGECKO_API_KEY`, `HELIUS_API_KEY`.
+Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel. Data: Coingecko onchain API (REST + WebSocket) and Helius. Optional Neon Postgres for trade history. Swaps via the Jupiter Plugin.
 
-Data provided by [CoinGecko](https://www.coingecko.com/en/api).
+## License
+
+The repository does not currently declare a license.
