@@ -154,7 +154,7 @@ function BagCard({ b }: { b: Bag }) {
             {flow ? "Hide money flow" : "Who’s buying and selling? · Live"}
           </button>
           {flow && <Flow mint={b.mint} pool={b.topPool?.address} />}
-          <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Not financial advice.</p>
+          <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Prices and pool depth: data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko</a>. Not financial advice.</p>
         </div>
       )}
     </div>
@@ -323,7 +323,7 @@ export default function App() {
         )}
 
         <footer className="mt-12 text-center text-xs text-zinc-500">
-          Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> and Helius · Not financial advice
+          Data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko</a> · On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a> · Wallets via Helius · Not financial advice
         </footer>
       </main>
       <Install />

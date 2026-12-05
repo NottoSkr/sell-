@@ -297,6 +297,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           />
         </div>
       )}
+      {meta.pool && <p className="-mt-2 text-right text-[10px] text-zinc-500">On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a></p>}
 
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
@@ -361,7 +362,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {view === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
 
       <p className="text-[11px] text-zinc-500">
-        Chart by GeckoTerminal. Trades: data by CoinGecko API. Wallet tags via Helius. Live trades streamed from CoinGecko (10s checks as backup). Not financial advice.
+        On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a> · Powered by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko API</a> (live trades streamed, 10s checks as backup) · Wallet tags via Helius · Not financial advice.
       </p>
     </section>
   );
