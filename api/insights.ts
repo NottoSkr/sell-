@@ -2,7 +2,9 @@
 // CoinGecko onchain: top_traders, top_holders, holders_chart. Each part fails on its own (null) so one
 // missing endpoint never blanks the others.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { cg, num } from "./_lib/cg.js";
+import { saveLifetime } from "./_lib/db.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const safe = <T,>(p: Promise<T>) => p.catch(() => null);
@@ -29,6 +31,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       balance: num(t.token_balance),
     };
   }) ?? null;
+
+  if (traders?.length) waitUntil(saveLifetime(mint, traders.map((t: any) => ({ wallet: t.w, bought: t.bought, sold: t.sold, realized: t.realized, unrealized: t.unrealized, buys: t.buys, sells: t.sells, avgBuy: t.avgBuy, balance: t.balance }))).catch(() => {}));
 
   const holderRows = th?.data?.attributes?.holders?.slice(0, 10).map((h: any) => ({
     rank: h.rank as number, w: h.address as string, label: (h.label ?? null) as string | null,

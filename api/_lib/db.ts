@@ -31,6 +31,22 @@ export function setup() {
       launched timestamptz,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
+    // a wallet's LIFETIME result on a coin, from CoinGecko's top traders list (newest copy wins)
+    await sql.query(`CREATE TABLE IF NOT EXISTS wallet_coin (
+      wallet text NOT NULL,
+      mint text NOT NULL,
+      bought double precision NOT NULL,     -- total USD bought, all time
+      sold double precision NOT NULL,       -- total USD sold, all time
+      realized double precision NOT NULL,   -- profit cashed out
+      unrealized double precision NOT NULL, -- profit still on paper
+      buys integer NOT NULL,
+      sells integer NOT NULL,
+      avg_buy double precision,
+      balance double precision,             -- tokens still held
+      fetched_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (wallet, mint)
+    )`);
+    await sql.query(`CREATE INDEX IF NOT EXISTS wallet_coin_mint ON wallet_coin (mint)`);
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -71,6 +87,29 @@ export async function saveTrades(mint: string, trades: T[], launched: number | n
         b.map((x) => x.p), b.map((x) => new Date(x.t).toISOString()),
         b.map((x) => (launched ? (x.t - launched) / 3.6e6 : null)),
       ],
+    );
+  }
+}
+
+export type Lifetime = { wallet: string; bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
+
+// Saves every trader on a coin's CoinGecko list (lifetime numbers). Newer copies replace older ones.
+export async function saveLifetime(mint: string, rows: Lifetime[]) {
+  if (!sql || !rows.length) return;
+  await setup();
+  for (let i = 0; i < rows.length; i += 1000) {
+    const b = rows.slice(i, i + 1000);
+    await sql.query(
+      `INSERT INTO wallet_coin (wallet, mint, bought, sold, realized, unrealized, buys, sells, avg_buy, balance, fetched_at)
+       SELECT w, $2, coalesce(bo, 0), coalesce(so, 0), coalesce(re, 0), coalesce(un, 0), coalesce(bu, 0), coalesce(se, 0), ab, ba, now()
+       FROM unnest($1::text[], $3::float8[], $4::float8[], $5::float8[], $6::float8[], $7::int[], $8::int[], $9::float8[], $10::float8[])
+         AS x(w, bo, so, re, un, bu, se, ab, ba)
+       WHERE w IS NOT NULL
+       ON CONFLICT (wallet, mint) DO UPDATE SET
+         bought = EXCLUDED.bought, sold = EXCLUDED.sold, realized = EXCLUDED.realized, unrealized = EXCLUDED.unrealized,
+         buys = EXCLUDED.buys, sells = EXCLUDED.sells, avg_buy = EXCLUDED.avg_buy, balance = EXCLUDED.balance, fetched_at = now()`,
+      [b.map((r) => r.wallet), mint, b.map((r) => r.bought), b.map((r) => r.sold), b.map((r) => r.realized), b.map((r) => r.unrealized),
+       b.map((r) => r.buys), b.map((r) => r.sells), b.map((r) => r.avgBuy), b.map((r) => r.balance)],
     );
   }
 }

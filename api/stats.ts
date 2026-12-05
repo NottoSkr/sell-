@@ -8,6 +8,8 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
     const [r]: any = await sql.query(
       `SELECT count(*)::int AS trades, count(DISTINCT wallet)::int AS wallets, count(DISTINCT mint)::int AS tokens,
               min(at) AS oldest, max(at) AS newest, pg_size_pretty(pg_total_relation_size('trades')) AS size FROM trades`);
+    const [l]: any = await sql.query(`SELECT count(*)::int AS rows, count(DISTINCT wallet)::int AS wallets, count(DISTINCT mint)::int AS coins FROM wallet_coin`).catch(() => [null]);
+    if (l) r.lifetime = l; // wallet results saved from CoinGecko trader lists
     res.setHeader("Cache-Control", "s-maxage=60");
     return res.status(200).json({ saving: true, ...r });
   } catch (e) {
