@@ -150,7 +150,7 @@ function BagCard({ b }: { b: Bag }) {
           </div>
           {SWAP_FEE_NOTE && <p className="-mt-1 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
           <button onClick={() => setFlow(!flow)}
-            className="w-full rounded-xl bg-sky-400/10 py-3 font-semibold text-sky-200 ring-1 ring-inset ring-sky-400/30 active:bg-sky-400/20">
+            className="w-full rounded-xl bg-emerald-400/10 py-3 font-semibold text-emerald-200 ring-1 ring-inset ring-emerald-400/30 active:bg-emerald-400/20">
             {flow ? "Hide money flow" : "Who’s buying and selling? · Live"}
           </button>
           {flow && <Flow mint={b.mint} pool={b.topPool?.address} />}
@@ -250,7 +250,7 @@ export default function App() {
             {!bags && !loading && (
               <p className="mt-3 text-sm text-zinc-500">
                 No wallet handy?{" "}
-                <button onClick={() => watchToken(EXAMPLES[0].mint)} className="font-semibold text-sky-300 underline underline-offset-2">
+                <button onClick={() => watchToken(EXAMPLES[0].mint)} className="font-semibold text-emerald-300 underline underline-offset-2">
                   Watch {EXAMPLES[0].symbol} trade live →
                 </button>
               </p>
@@ -293,8 +293,8 @@ export default function App() {
             <p className="mt-2 text-zinc-400">Every buy and sell, the wallets behind them, and whether the price agrees.</p>
             <form onSubmit={(e) => { e.preventDefault(); watchToken(token); }} className="mt-5 flex gap-2">
               <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste a token address"
-                className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-sky-400/60" />
-              <button className="rounded-xl bg-sky-400 px-5 font-semibold text-zinc-950 active:bg-sky-300">Watch</button>
+                className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-emerald-400/60" />
+              <button className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300">Watch</button>
             </form>
             {tokenErr && <p className="mt-3 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{tokenErr}</p>}
             {!watch && (
@@ -309,13 +309,18 @@ export default function App() {
               </div>
             )}
             {recent.length > 0 && (
-              <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+              <div className="mt-3 flex items-center gap-2">
+                <span className="shrink-0 text-xs font-semibold text-zinc-500">Recent</span>
+                <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
                 {recent.map((r) => (
                   <button key={r.mint} onClick={() => watchToken(r.mint)}
-                    className={`flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm font-semibold ring-1 ring-inset ${watch === r.mint ? "bg-sky-400/15 text-sky-200 ring-sky-400/40" : "bg-white/[0.04] text-zinc-300 ring-white/[0.08]"}`}>
+                    className={`flex shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 text-sm font-semibold ring-1 ring-inset ${watch === r.mint ? "bg-emerald-400/15 text-emerald-200 ring-emerald-400/40" : "bg-white/[0.04] text-zinc-300 ring-white/[0.08]"}`}>
                     <Logo src={r.image} symbol={r.symbol} size={24} />{r.symbol}
                   </button>
                 ))}
+                </div>
+                <button onClick={() => { setRecent([]); store.set("recent", "[]"); }} aria-label="Clear recent coins"
+                  className="shrink-0 px-1 text-zinc-500 active:text-zinc-300">✕</button>
               </div>
             )}
             {watch && <div className="mt-5"><Flow key={watch} mint={watch} onMeta={remember} onClose={() => watchToken("")} /></div>}
