@@ -16,7 +16,10 @@ export async function topPool(mint: string) {
   // 24h price change from the main pool
   const top = ((j.included ?? []) as any[]).find((p) => p?.id === id);
   const change24 = num(top?.attributes?.price_change_percentage?.h24);
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image, launched, change24 };
+  // is this coin the pool's base token? (live stream sides/prices are relative to the base)
+  const baseId: string | undefined = top?.relationships?.base_token?.data?.id;
+  const base = baseId ? baseId === `solana_${mint}` : true;
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image, launched, change24, base };
 }
 
 function toTrade(d: any, mint: string): Trade | null {

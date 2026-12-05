@@ -154,7 +154,7 @@ function BagCard({ b }: { b: Bag }) {
             {flow ? "Hide money flow" : "Who’s buying and selling? · Live"}
           </button>
           {flow && <Flow mint={b.mint} pool={b.topPool?.address} />}
-          <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Not financial advice.</p>
+          <p className="text-xs text-zinc-500">Exit numbers are estimates from pool depth, not a quote. Prices and pool depth: data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko</a>. Not financial advice.</p>
         </div>
       )}
     </div>
@@ -323,7 +323,11 @@ export default function App() {
         )}
 
         <footer className="mt-12 text-center text-xs text-zinc-500">
-          Data by <a className="underline" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a> and Helius · Not financial advice
+          <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+            <span className="flex items-center gap-1.5">Data provided by <a className="inline-flex align-middle" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/coingecko.svg" alt="CoinGecko" className="h-4 w-auto" /></a></span>
+            <span className="flex items-center gap-1.5">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3.5 w-auto" /></a></span>
+          </span>
+          <span className="mt-2 block">Wallets via Helius · Not financial advice</span>
         </footer>
       </main>
       <Install />
