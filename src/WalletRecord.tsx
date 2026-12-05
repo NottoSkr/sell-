@@ -15,6 +15,10 @@ type Rec = {
 /** Open a wallet's record from anywhere: openWallet("<address>") */
 export const openWallet = (w: string) => window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
 
+// the coin the user is looking at: its full history is always checked first on the wallet page
+let currentCoin = "";
+export const setCurrentCoin = (mint: string) => { currentCoin = mint; };
+
 const usd = (n: number) => {
   const a = Math.abs(n), s = n < 0 ? "−" : n > 0 ? "+" : "";
   if (a > 0 && a < 1) return `${s}<$1`;
@@ -73,7 +77,8 @@ export default function WalletRecord() {
         if (!d.coins?.length) return;
         // then upgrade coins with CoinGecko's full history for this wallet (most recent 12 coins)
         setFullState("checking");
-        const mints = [...d.coins].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, 12).map((c) => c.mint);
+        const recent = [...d.coins].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map((c) => c.mint);
+        const mints = [...new Set([currentCoin, ...recent].filter((m) => m && d.coins.some((c) => c.mint === m)))].slice(0, 12);
         getJson<{ found: Record<string, any> }>(`/api/history?w=${encodeURIComponent(w)}&mints=${mints.join(",")}`)
           .then((h) => { if (!dead) setData((cur) => (cur ? upgrade(cur, h.found ?? {}) : cur)); })
           .catch(() => {})
@@ -111,13 +116,13 @@ export default function WalletRecord() {
         {r && (
           <>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <Stat k="Profit / loss" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
-              <Stat k="Wins" v={decided ? `${r.wins} of ${decided}` : "—"} tone={decided && r.wins / decided >= 0.5 ? "good" : decided ? "bad" : undefined} />
-              <Stat k="Early buys" v={r.coins ? `${r.earlyBuys} of ${r.coins}` : "—"} />
-              <Stat k="Typical hold" v={hold(r.medianHoldMin)} />
+              <Stat k="Total profit" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
+              <Stat k="Coins won" v={decided ? `${r.wins} of ${decided} coins` : "—"} tone={decided && r.wins / decided >= 0.5 ? "good" : decided ? "bad" : undefined} />
+              <Stat k="Got in first hour" v={r.coins ? `${r.earlyBuys} of ${r.coins} coins` : "—"} />
+              <Stat k="Usually holds" v={hold(r.medianHoldMin)} />
             </div>
             <p className="mt-2 text-[11px] text-zinc-500">
-              Early buy = bought in a coin’s first hour. Typical hold = time from first buy to first sell. Coins still held are valued at the latest price coinfyi saw. Results within $1 count as even. Profit only counts tokens we saw the wallet buy.
+              These count coins, not trades: “7 of 17 coins” means it made money on 7 of the 17 different coins we’ve seen it trade. Got in first hour = bought within an hour of the coin launching. Usually holds = typical time from its first buy to its first sell. Coins still held are valued at the latest price coinfyi saw. Results within $1 count as even. Profit only counts tokens we saw the wallet buy.
             </p>
 
             <div className="mt-4 mb-1 flex items-baseline justify-between gap-2">
