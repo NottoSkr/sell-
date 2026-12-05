@@ -3,6 +3,7 @@ import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet } from "./WalletRecord";
+import { useInsights, AllTimeTraders, Holders } from "./Insights";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -184,7 +185,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
-  const [view, setView] = useState<"traders" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [view, setView] = useState<"traders" | "holders" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [span, setSpan] = useState<"all" | "today">("all");
+  const insights = useInsights(mint);
   const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
@@ -329,11 +332,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           );
         })}
       </div>
-      <button onClick={() => setHelp(!help)} className="-mt-2 text-[11px] text-zinc-500 underline decoration-zinc-700 underline-offset-2">{help ? "Hide help" : "What do these mean?"}</button>
+      <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
       {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin; “won 5 of 8 coins” = its record on other coins we’ve tracked. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
       <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
-        {([["traders", "Top traders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
+        {([["traders", "Top traders"], ["holders", "Holders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
             className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>
             {label}{k === "live" && live ? " •" : ""}
@@ -341,14 +344,23 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         ))}
       </div>
 
-      {view === "traders" && <div>
+      {view === "traders" && (
+        <div className="flex w-fit rounded-full bg-white/[0.04] p-0.5 text-xs font-semibold ring-1 ring-inset ring-white/[0.08]">
+          {([["all", "All time"], ["today", "Today (24h)"]] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setSpan(k)} className={`rounded-full px-3 py-1 ${span === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}>{label}</button>
+          ))}
+        </div>
+      )}
+      {view === "traders" && span === "all" && <AllTimeTraders data={insights.data} failed={insights.failed} priceNow={priceNow} />}
+      {view === "holders" && <Holders data={insights.data} failed={insights.failed} />}
+      {view === "traders" && span === "today" && <div>
         {winners.length === 0 && <div className="text-zinc-500">No wallet has both bought and sold at a profit yet.</div>}
         {winners.map((r, i) => (
           <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
               <div className="min-w-0">
-                <button onClick={() => openWallet(r.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(r.w)}</button>
+                <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
                 <div><Tag w={r.w} /></div>
               </div>
             </div>
@@ -360,7 +372,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         ))}
         {losers.length > 0 && (
           <div className="mt-2 text-[11px] text-zinc-500">
-            Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mr-2 font-mono text-red-300/90 underline decoration-zinc-700">{short(r.w)} {usd(r.pnl)}</button>)}
+            Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mb-1 mr-1.5 inline-flex rounded-md bg-red-400/10 px-1.5 py-0.5 font-mono text-red-300 ring-1 ring-inset ring-red-400/20 active:bg-red-400/20">{short(r.w)} {usd(r.pnl)}</button>)}
           </div>
         )}
       </div>}
@@ -385,7 +397,7 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
       {rows.map((r) => (
         <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
           <div className="min-w-0">
-            <button onClick={() => openWallet(r.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(r.w)}</button>
+            <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
             <div><Tag w={r.w} /></div>
           </div>
           <div className="text-right">
@@ -404,7 +416,7 @@ function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode
     <div className={`flex items-center justify-between gap-2 border-b border-white/[0.05] border-l-2 py-2 pl-2.5 pr-1 ${x.k === "b" ? "border-l-emerald-400" : "border-l-red-400"} ${big ? (x.k === "b" ? "bg-emerald-400/[0.07]" : "bg-red-400/[0.07]") : ""} ${flash ? "flash" : ""}`}>
       <div className="min-w-0">
         <span className={x.k === "b" ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{x.k === "b" ? "BUY" : "SELL"}</span>{" "}
-        <button onClick={() => openWallet(x.w)} className="font-mono text-[13px] text-zinc-200 underline decoration-zinc-700 underline-offset-2">{short(x.w)}</button>
+        <button onClick={() => openWallet(x.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(x.w)}<span className="text-zinc-500">›</span></button>
         <div><Tag w={x.w} /></div>
       </div>
       <div className="text-right">
