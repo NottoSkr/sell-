@@ -115,7 +115,7 @@ function BagCard({ b }: { b: Bag }) {
           <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}</div>
         </div>
         <Chip tone={v.tone}>{v.label}</Chip>
-        <span className={`text-zinc-500 transition ${open ? "rotate-180" : ""}`}>⌄</span>
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/10 transition ${open ? "rotate-180" : ""}`}>⌄</span>
       </button>
 
       {open && (
