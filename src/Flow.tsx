@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
-import { openWallet } from "./WalletRecord";
+import { openWallet, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders } from "./Insights";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
@@ -188,6 +188,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [view, setView] = useState<"traders" | "holders" | "buyers" | "sellers" | "big" | "live">("traders");
   const [span, setSpan] = useState<"all" | "today">("all");
   const insights = useInsights(mint);
+  useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);

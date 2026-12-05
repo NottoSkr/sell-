@@ -7,6 +7,7 @@ export type CoinResult = {
   mint: string; symbol: string | null; image: string | null;
   bought: number; sold: number; pnl: number; holdingUsd: number;
   matchedSold: number; earlierSold: number; // earlierSold = sales of tokens bought before coinfyi was watching
+  full?: boolean; // lifetime numbers from CoinGecko's trader list (saved in wallet_coin)
   buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
 };
 export type WalletRecord = {
@@ -52,8 +53,19 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
     [wallets],
   );
 
+  // lifetime numbers saved from CoinGecko's trader lists
+  const life: any[] = await sql.query(
+    `SELECT wc.*, tokens.symbol, tokens.image FROM wallet_coin wc LEFT JOIN tokens USING (mint) WHERE wc.wallet = ANY($1::text[])`,
+    [wallets],
+  ).catch(() => []);
+  const lifeOf = new Map<string, any>();
+  for (const l of life) lifeOf.set(`${l.wallet}|${l.mint}`, l);
+
   const byWallet = new Map<string, any[]>();
   for (const r of rows) byWallet.set(r.wallet, [...(byWallet.get(r.wallet) ?? []), r]);
+
+  // wallets we only know from CoinGecko's lists still get a record
+  for (const l of life) if (!byWallet.has(l.wallet)) byWallet.set(l.wallet, []);
 
   for (const [wallet, list] of byWallet) {
     const coins: CoinResult[] = [];
@@ -74,6 +86,21 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
         early: r.entry_age != null && Number(r.entry_age) < 1,
         lastAt: new Date(r.last_at).toISOString(),
       });
+    }
+    // swap in lifetime numbers where we have them; add coins we only know from CoinGecko's lists
+    const seen = new Set<string>();
+    for (const c of coins) {
+      const l = lifeOf.get(`${wallet}|${c.mint}`);
+      seen.add(c.mint);
+      if (!l) continue;
+      Object.assign(c, { full: true, bought: +l.bought, sold: +l.sold, matchedSold: +l.sold, earlierSold: 0,
+        pnl: +l.realized + +l.unrealized, buys: +l.buys, sells: +l.sells, holdingUsd: l.balance > 0 ? c.holdingUsd : 0 });
+    }
+    for (const l of life) {
+      if (l.wallet !== wallet || seen.has(l.mint)) continue;
+      coins.push({ mint: l.mint, symbol: l.symbol ?? null, image: l.image ?? null, full: true,
+        bought: +l.bought, sold: +l.sold, matchedSold: +l.sold, earlierSold: 0, pnl: +l.realized + +l.unrealized,
+        holdingUsd: 0, buys: +l.buys, sells: +l.sells, holdMin: null, early: false, lastAt: new Date(l.fetched_at).toISOString() });
     }
     coins.sort((a, b) => b.pnl - a.pnl);
     const holds = coins.map((c) => c.holdMin).filter((x): x is number => x != null);

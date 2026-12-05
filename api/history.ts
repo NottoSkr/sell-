@@ -3,7 +3,9 @@
 // coinfyi saw). Only works when the wallet is on that coin's trader list; missing coins are left out
 // and the app keeps coinfyi's own numbers for them.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { cg, num } from "./_lib/cg.js";
+import { saveLifetime } from "./_lib/db.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 type Full = { bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
@@ -29,6 +31,8 @@ async function tradersOf(mint: string) {
     });
   }
   cache.set(mint, { at: Date.now(), byWallet });
+  // keep every wallet on this coin's list in our database, after the response is sent
+  waitUntil(saveLifetime(mint, [...byWallet].map(([wallet, f]) => ({ wallet, ...f }))).catch((e) => console.error("saveLifetime", e)));
   if (cache.size > 200) cache.delete(cache.keys().next().value!);
   return byWallet;
 }
