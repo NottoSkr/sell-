@@ -5,7 +5,7 @@ import { KOLS } from "./kols";
 // A wallet's track record, built from the trades coinfyi has saved.
 type Coin = {
   mint: string; symbol: string | null; image: string | null; bought: number; sold: number; pnl: number;
-  holdingUsd: number; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
+  holdingUsd: number; matchedSold?: number; earlierSold?: number; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
 };
 type Rec = {
   coins: number; wins: number; losses: number; pnl: number; earlyBuys: number; medianHoldMin: number | null;
@@ -83,7 +83,7 @@ export default function WalletRecord() {
               <Stat k="Typical hold" v={hold(r.medianHoldMin)} />
             </div>
             <p className="mt-2 text-[11px] text-zinc-500">
-              Early buy = bought in a coin’s first hour. Typical hold = time from first buy to first sell. Coins still held are valued at the latest price coinfyi saw.
+              Early buy = bought in a coin’s first hour. Typical hold = time from first buy to first sell. Coins still held are valued at the latest price coinfyi saw. Results within $1 count as even. Profit only counts tokens we saw the wallet buy.
             </p>
 
             <div className="mt-4 mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin</div>
@@ -93,10 +93,11 @@ export default function WalletRecord() {
                   {c.image ? <img src={c.image} alt="" className="h-8 w-8 shrink-0 rounded-full" /> : <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
                   <div className="min-w-0">
                     <div className="truncate font-semibold">{c.symbol ?? short(c.mint)} {c.early && <span className="text-[11px] text-amber-300">⚡ early</span>}</div>
-                    <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.sold).replace("+", "")}{c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
+                    <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.matchedSold ?? c.sold).replace("+", "")}{c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
+                    {(c.earlierSold ?? 0) >= 1 && <div className="text-[10px] text-amber-300/80">+ sold {usd(c.earlierSold!).replace("+", "")} from buys before coinfyi was watching (not counted)</div>}
                   </div>
                 </div>
-                <div className={`num shrink-0 font-display font-semibold ${c.pnl > 0 ? "text-emerald-300" : c.pnl < 0 ? "text-red-300" : "text-zinc-400"}`}>{usd(c.pnl)}</div>
+                <div className={`num shrink-0 font-display font-semibold ${c.pnl >= 1 ? "text-emerald-300" : c.pnl <= -1 ? "text-red-300" : "text-zinc-400"}`}>{Math.abs(c.pnl) < 1 ? "even" : usd(c.pnl)}</div>
               </div>
             ))}
           </>
