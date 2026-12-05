@@ -323,7 +323,11 @@ export default function App() {
         )}
 
         <footer className="mt-12 text-center text-xs text-zinc-500">
-          Data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko</a> · On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a> · Wallets via Helius · Not financial advice
+          <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+            <span className="flex items-center gap-1.5">Data provided by <a className="inline-flex align-middle" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/coingecko.svg" alt="CoinGecko" className="h-4 w-auto" /></a></span>
+            <span className="flex items-center gap-1.5">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3.5 w-auto" /></a></span>
+          </span>
+          <span className="mt-2 block">Wallets via Helius · Not financial advice</span>
         </footer>
       </main>
       <Install />

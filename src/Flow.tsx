@@ -297,7 +297,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           />
         </div>
       )}
-      {meta.pool && <p className="-mt-2 text-right text-[10px] text-zinc-500">On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a></p>}
+      {meta.pool && <p className="-mt-2 flex items-center justify-end gap-1.5 text-[10px] text-zinc-500">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3 w-auto" /></a></p>}
 
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
