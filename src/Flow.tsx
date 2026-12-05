@@ -227,8 +227,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     if ((repeat.get(w) ?? 0) >= 3) out.push(`🔁 bought ${repeat.get(w)}× today`);
     const b = recs[w];
     if (b) {
-      const decided = b.wins + b.losses;
-      if (decided >= 3) out.push(`${b.wins / decided >= 0.5 ? "🏆" : "📉"} won ${b.wins} of ${decided} coins`);
+      // full win/loss record lives on the wallet page (tap the wallet), not in this list
       if (b.flips >= 3 && b.medianHoldMin != null && b.medianHoldMin < 5) out.push("⚡ flipper");
       if (b.coins >= 3 && b.earlyBuys / b.coins >= 0.5) out.push("🎯 early buyer");
     }
@@ -333,7 +332,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         })}
       </div>
       <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
-      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin; “won 5 of 8 coins” = its record on other coins we’ve tracked. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
       <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
         {([["traders", "Top traders"], ["holders", "Holders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
@@ -366,7 +365,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             </div>
             <div className="text-right">
               <div className="num font-display font-semibold text-emerald-300">+{usd(r.pnl)}</div>
-              <div className="num text-[10px] text-zinc-500">in {usd(r.bought)} · out {usd(r.sold)}{r.holding >= 1 ? ` · holds ${usd(r.holding)}` : ""}</div>
+              <div className="num whitespace-nowrap text-[10px] text-zinc-500">in {usd(r.bought)} · out {usd(r.sold)}</div>
+              {r.holding >= 1 && <div className="num whitespace-nowrap text-[10px] text-zinc-500">holds {usd(r.holding)}</div>}
             </div>
           </div>
         ))}
