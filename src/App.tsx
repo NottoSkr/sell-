@@ -110,7 +110,8 @@ function BagCard({ b }: { b: Bag }) {
       <button onClick={toggle} className="flex w-full items-center gap-3 p-4 text-left active:bg-white/[0.03]">
         <Logo src={b.image} symbol={b.symbol} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-display text-[17px] font-semibold">{b.symbol}</div>
+          <div className="truncate font-display text-[17px] font-semibold leading-tight">{b.symbol}</div>
+          {b.name && b.name !== b.symbol && <div className="truncate text-xs text-zinc-500">{b.name}</div>}
           <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}</div>
         </div>
         <Chip tone={v.tone}>{v.label}</Chip>
