@@ -47,6 +47,13 @@ export function setup() {
       PRIMARY KEY (wallet, mint)
     )`);
     await sql.query(`CREATE INDEX IF NOT EXISTS wallet_coin_mint ON wallet_coin (mint)`);
+    // names for wallets (e.g. a known trader's name from CoinGecko's trader lists)
+    await sql.query(`CREATE TABLE IF NOT EXISTS wallet_label (
+      wallet text PRIMARY KEY,
+      label text NOT NULL,
+      source text NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -91,12 +98,14 @@ export async function saveTrades(mint: string, trades: T[], launched: number | n
   }
 }
 
-export type Lifetime = { wallet: string; bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
+export type Lifetime = { wallet: string; label?: string | null; bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
 
 // Saves every trader on a coin's CoinGecko list (lifetime numbers). Newer copies replace older ones.
 export async function saveLifetime(mint: string, rows: Lifetime[]) {
   if (!sql || !rows.length) return;
   await setup();
+  const named = rows.filter((r) => r.label);
+  if (named.length) await saveLabels(named.map((r) => ({ wallet: r.wallet, label: r.label! })), "coingecko");
   for (let i = 0; i < rows.length; i += 1000) {
     const b = rows.slice(i, i + 1000);
     await sql.query(
@@ -112,4 +121,21 @@ export async function saveLifetime(mint: string, rows: Lifetime[]) {
        b.map((r) => r.buys), b.map((r) => r.sells), b.map((r) => r.avgBuy), b.map((r) => r.balance)],
     );
   }
+}
+
+export async function saveLabels(rows: { wallet: string; label: string }[], source: string) {
+  if (!sql || !rows.length) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO wallet_label (wallet, label, source) SELECT w, l, $3 FROM unnest($1::text[], $2::text[]) AS x(w, l)
+     WHERE w IS NOT NULL AND l IS NOT NULL AND l <> ''
+     ON CONFLICT (wallet) DO UPDATE SET label = EXCLUDED.label, source = EXCLUDED.source, updated_at = now()`,
+    [rows.map((r) => r.wallet), rows.map((r) => r.label.slice(0, 60)), source],
+  );
+}
+
+export async function labelOf(wallet: string): Promise<string | null> {
+  if (!sql) return null;
+  const r: any[] = await sql.query(`SELECT label FROM wallet_label WHERE wallet = $1`, [wallet]).catch(() => []);
+  return r[0]?.label ?? null;
 }

@@ -3,6 +3,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sql } from "./_lib/db.js";
 import { records } from "./_lib/records.js";
+import { labelOf } from "./_lib/db.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -22,9 +23,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const w = String(req.query.w ?? "").trim();
     if (!B58.test(w)) return res.status(400).json({ error: "That doesn't look like a wallet address." });
-    const r = (await records([w])).get(w) ?? null;
+    const [r, label] = await Promise.all([records([w]).then((m) => m.get(w) ?? null), labelOf(w)]);
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=300");
-    return res.status(200).json({ wallet: w, record: r?.rec ?? null, coins: (r?.coins ?? []).slice(0, 50) });
+    return res.status(200).json({ wallet: w, label, record: r?.rec ?? null, coins: (r?.coins ?? []).slice(0, 50) });
   } catch (e) {
     const msg = (e as Error).message;
     if (/does not exist/.test(msg)) return res.status(200).json({ record: null, coins: [], records: {} });

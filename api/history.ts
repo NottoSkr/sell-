@@ -8,7 +8,7 @@ import { cg, num } from "./_lib/cg.js";
 import { saveLifetime } from "./_lib/db.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-type Full = { bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
+type Full = { label: string | null; bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; avgBuy: number | null; balance: number | null };
 
 // per-instance cache: coin -> (wallet -> full stats), 10 minutes
 const cache = new Map<string, { at: number; byWallet: Map<string, Full> }>();
@@ -18,12 +18,13 @@ async function tradersOf(mint: string) {
   const hit = cache.get(mint);
   if (hit && Date.now() - hit.at < TTL) return hit.byWallet;
   const j: any = await Promise.race([
-    cg(`/tokens/${mint}/top_traders?traders=max&sort=realized_pnl_usd_desc`),
+    cg(`/tokens/${mint}/top_traders?traders=max&sort=realized_pnl_usd_desc&include_address_label=true`),
     new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 9000)),
   ]);
   const byWallet = new Map<string, Full>();
   for (const t of j?.data?.attributes?.traders ?? []) {
     byWallet.set(t.address, {
+      label: t.name || t.label || null,
       bought: num(t.total_buy_usd) ?? 0, sold: num(t.total_sell_usd) ?? 0,
       realized: num(t.realized_pnl_usd) ?? 0, unrealized: num(t.unrealized_pnl_usd) ?? 0,
       buys: t.total_buy_count ?? 0, sells: t.total_sell_count ?? 0,
