@@ -171,6 +171,7 @@ export default function App() {
   const [err, setErr] = useState("");
   const [token, setToken] = useState(() => params.get("token") ?? "");
   const [watch, setWatch] = useState(token);
+  const [small, setSmall] = useState<{ count: number; usd: number } | null>(null);
   const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
 
   useEffect(() => store.set("tab", tab), [tab]);
@@ -179,11 +180,12 @@ export default function App() {
     const addr = w.trim();
     if (!addr) return;
     if (!isAddress(addr)) { setErr("That doesn’t look like a Solana wallet address. It should be 32–44 letters and numbers."); return; }
-    setLoading(true); setErr(""); setBags(null); setCash(null);
+    setLoading(true); setErr(""); setBags(null); setCash(null); setSmall(null);
     try {
-      const j = await getJson<{ bags: Bag[]; cash?: Cash }>(`/api/bags?wallet=${encodeURIComponent(addr)}`);
+      const j = await getJson<{ bags: Bag[]; cash?: Cash; small?: { count: number; usd: number } }>(`/api/bags?wallet=${encodeURIComponent(addr)}`);
       store.set("wallet", addr);
       setBags(j.bags);
+      setSmall(j.small ?? null);
       setCash(j.cash ?? null);
     } catch (e) { setErr((e as Error).message); } finally { setLoading(false); }
   }
@@ -282,6 +284,11 @@ export default function App() {
                 )}
                 {cash && cash.rows.length > 0 && <CashCard cash={cash} />}
                 {bags.map((b) => <BagCard key={b.mint} b={b} />)}
+                <div className="space-y-1 px-1 text-xs text-zinc-500">
+                  {small && small.count > 0 && <p>+ {small.count} small {small.count === 1 ? "holding" : "holdings"} under $0.50 each (about {usd(small.usd)} total) not shown.</p>}
+                  <p>Not shown yet: positions inside DeFi apps (lending like Jupiter Lend, liquidity pools, staking in apps).</p>
+                  <p>Something big missing? Email <a className="underline decoration-zinc-700 underline-offset-2" href="mailto:nottoskr@proton.me?subject=coinfyi%20missing%20asset">nottoskr@proton.me</a> with the token and we’ll look.</p>
+                </div>
               </section>
             )}
           </>

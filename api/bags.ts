@@ -72,7 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     ].filter((c) => (c.usd ?? 1) >= 0.01);
     const cashUsd = cashRows.reduce((s, c) => s + (c.usd ?? 0), 0);
 
-    const bags = tokens
+    const all = tokens
       .filter((t) => !CASH[t.attributes?.address])
       .map((t) => {
         const a = t.attributes ?? {};
@@ -99,12 +99,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           },
         };
       })
-      .filter((b) => b.value == null || b.value >= 0.5) // hide dust
       .sort((x, y) => (y.value ?? 0) - (x.value ?? 0));
+    // dust (under $0.50) is hidden from the list, but we say how much of it there is
+    const dust = all.filter((b) => b.value != null && b.value < 0.5);
+    const bags = all.filter((b) => b.value == null || b.value >= 0.5);
+    const small = { count: dust.length, usd: dust.reduce((s, b) => s + (b.value ?? 0), 0) };
 
     const unpriced = held.length - tokens.filter((t) => !CASH[t.attributes?.address]).length;
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=120");
-    return res.status(200).json({ wallet, bags, unpriced, cash: { usd: cashUsd, rows: cashRows } });
+    return res.status(200).json({ wallet, bags, small, unpriced, cash: { usd: cashUsd, rows: cashRows } });
   } catch (e) {
     return res.status(502).json({ error: (e as Error).message });
   }
