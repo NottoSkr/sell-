@@ -5,7 +5,7 @@ import { KOLS } from "./kols";
 // A wallet's track record, built from the trades coinfyi has saved.
 type Coin = {
   mint: string; symbol: string | null; image: string | null; bought: number; sold: number; pnl: number;
-  holdingUsd: number; matchedSold?: number; earlierSold?: number; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
+  holdingUsd: number; matchedSold?: number; earlierSold?: number; full?: boolean; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
 };
 type Rec = {
   coins: number; wins: number; losses: number; pnl: number; earlyBuys: number; medianHoldMin: number | null;
@@ -32,10 +32,29 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: "good" | "bad" }) {
   );
 }
 
+// swap in CoinGecko's full numbers where we have them, then redo the totals
+const EVEN = 1;
+function upgrade(d: { record: Rec | null; coins: Coin[] }, found: Record<string, { bought: number; sold: number; realized: number; unrealized: number; buys: number; sells: number; balance: number | null }>) {
+  if (!d.record || !Object.keys(found).length) return d;
+  const coins = d.coins.map((c) => {
+    const f = found[c.mint];
+    if (!f) return c;
+    return { ...c, full: true, bought: f.bought, sold: f.sold, matchedSold: f.sold, earlierSold: 0,
+      pnl: f.realized + f.unrealized, buys: f.buys, sells: f.sells,
+      holdingUsd: f.balance && f.balance > 0 ? c.holdingUsd : 0 };
+  }).sort((a, b) => b.pnl - a.pnl);
+  const record = { ...d.record,
+    pnl: coins.reduce((s, c) => s + c.pnl, 0),
+    wins: coins.filter((c) => c.pnl >= EVEN).length,
+    losses: coins.filter((c) => c.pnl <= -EVEN).length };
+  return { record, coins };
+}
+
 export default function WalletRecord() {
   const [w, setW] = useState("");
   const [data, setData] = useState<{ record: Rec | null; coins: Coin[] } | null>(null);
   const [err, setErr] = useState("");
+  const [fullState, setFullState] = useState<"idle" | "checking" | "done">("idle");
 
   useEffect(() => {
     const on = (e: Event) => setW((e as CustomEvent<string>).detail);
@@ -45,8 +64,23 @@ export default function WalletRecord() {
 
   useEffect(() => {
     if (!w) return;
-    setData(null); setErr("");
-    getJson(`/api/wallet?w=${encodeURIComponent(w)}`).then(setData).catch((e) => setErr((e as Error).message));
+    let dead = false;
+    setData(null); setErr(""); setFullState("idle");
+    getJson<{ record: Rec | null; coins: Coin[] }>(`/api/wallet?w=${encodeURIComponent(w)}`)
+      .then((d) => {
+        if (dead) return;
+        setData(d);
+        if (!d.coins?.length) return;
+        // then upgrade coins with CoinGecko's full history for this wallet (most recent 12 coins)
+        setFullState("checking");
+        const mints = [...d.coins].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).slice(0, 12).map((c) => c.mint);
+        getJson<{ found: Record<string, any> }>(`/api/history?w=${encodeURIComponent(w)}&mints=${mints.join(",")}`)
+          .then((h) => { if (!dead) setData((cur) => (cur ? upgrade(cur, h.found ?? {}) : cur)); })
+          .catch(() => {})
+          .finally(() => !dead && setFullState("done"));
+      })
+      .catch((e) => !dead && setErr((e as Error).message));
+    return () => { dead = true; };
   }, [w]);
 
   if (!w) return null;
@@ -86,13 +120,17 @@ export default function WalletRecord() {
               Early buy = bought in a coin’s first hour. Typical hold = time from first buy to first sell. Coins still held are valued at the latest price coinfyi saw. Results within $1 count as even. Profit only counts tokens we saw the wallet buy.
             </p>
 
-            <div className="mt-4 mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin</div>
+            <div className="mt-4 mb-1 flex items-baseline justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin</span>
+              {fullState === "checking" && <span className="animate-pulse text-[10px] text-zinc-500">checking CoinGecko for full history…</span>}
+              {fullState === "done" && data.coins.some((c) => c.full) && <span className="text-[10px] text-zinc-500">✓ = full history from CoinGecko</span>}
+            </div>
             {data.coins.map((c) => (
               <div key={c.mint} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
                   {c.image ? <img src={c.image} alt="" className="h-8 w-8 shrink-0 rounded-full" /> : <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
                   <div className="min-w-0">
-                    <div className="truncate font-semibold">{c.symbol ?? short(c.mint)} {c.early && <span className="text-[11px] text-amber-300">⚡ early</span>}</div>
+                    <div className="truncate font-semibold">{c.symbol ?? short(c.mint)} {c.early && <span className="text-[11px] text-amber-300">⚡ early</span>} {c.full && <span className="text-[10px] font-medium text-emerald-300/90">✓ full history</span>}</div>
                     <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.matchedSold ?? c.sold).replace("+", "")}{c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
                     {(c.earlierSold ?? 0) >= 1 && <div className="text-[10px] text-amber-300/80">+ sold {usd(c.earlierSold!).replace("+", "")} from buys before coinfyi was watching (not counted)</div>}
                   </div>
