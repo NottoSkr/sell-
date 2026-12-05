@@ -40,3 +40,7 @@ body {
   .ticker-track { animation: none; }
   .ticker-track > [aria-hidden] { display: none; }
 }
+
+/* sideways-scrolling rows: no scrollbar showing under them */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

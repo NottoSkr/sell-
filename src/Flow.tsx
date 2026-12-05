@@ -230,7 +230,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       if (b.coins >= 3 && b.earlyBuys / b.coins >= 0.5) out.push("🎯 early buyer");
     }
     if (!named && !out.length) return null;
-    return <>{named}{out.length > 0 && <span className="text-[11px] font-medium text-sky-300">{out.join(" · ")}</span>}</>;
+    return <>{named}{out.length > 0 && <span className="text-[11px] font-medium text-zinc-300">{out.join(" · ")}</span>}</>;
   }
 
   // money and price disagree? say so plainly
@@ -297,7 +297,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           />
         </div>
       )}
-      {meta.pool && <p className="-mt-2 flex items-center justify-end gap-1.5 text-[10px] text-zinc-500">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3 w-auto" /></a></p>}
 
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
@@ -308,22 +307,31 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
 
       <div className="grid grid-cols-4 gap-1.5">
-        {stats.map((s) => (
-          <div key={s.k} className="rounded-xl bg-white/[0.03] px-2 py-2.5 text-center ring-1 ring-inset ring-white/[0.06]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
-            <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
-            <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
-              <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
+        {stats.map((s) => {
+          // window reaches past the data we have (busy coin) or past the coin's whole life
+          const age = meta.launched ? Date.now() - meta.launched : Infinity;
+          const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
+          const short = s.ms > haveMs * 1.05 && s.ms <= age;
+          const young = s.ms > age;
+          return (
+            <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
+              <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
+              <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
+                <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
+              </div>
+              <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{s.buyers}</span> in · <span className="text-red-400/80">{s.sellers}</span> out</div>
+              {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
+              {short && <div className="whitespace-nowrap text-[9px] text-amber-300/80">only {meta.coveredHours < 1 ? `${Math.round(meta.coveredHours * 60)}m` : `${meta.coveredHours.toFixed(1)}h`} of data</div>}
+              {young && <div className="whitespace-nowrap text-[9px] text-zinc-500">coin's whole life</div>}
             </div>
-            <div className="num mt-1 text-[10px] text-zinc-500">{s.buyers} in · {s.sellers} out</div>
-            {s.change != null && <div className={`num text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>price {s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
-          </div>
-        ))}
+          );
+        })}
       </div>
       <button onClick={() => setHelp(!help)} className="-mt-2 text-[11px] text-zinc-500 underline decoration-zinc-700 underline-offset-2">{help ? "Hide help" : "What do these mean?"}</button>
-      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin; “won 5 of 8 coins” = its record on other coins we’ve tracked. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin; “won 5 of 8 coins” = its record on other coins we’ve tracked. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
-      <div className="-mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
+      <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
         {([["traders", "Top traders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
             className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>
@@ -381,7 +389,7 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
           </div>
           <div className="text-right">
             <div className={r.net >= 0 ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{usd(r.net)}</div>
-            <div className="text-[10px] text-zinc-500">{r.buys} buys · {r.sells} sells</div>
+            <div className="text-[10px] text-zinc-500">{r.buys} {r.buys === 1 ? "buy" : "buys"} · {r.sells} {r.sells === 1 ? "sell" : "sells"}</div>
           </div>
         </div>
       ))}
