@@ -4,6 +4,8 @@ import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
 import Trending from "./Trending";
 import { useLivePrices } from "./prices";
+import { useWatched } from "./watchlist";
+import { openWallet } from "./WalletRecord";
 import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
 
@@ -173,6 +175,7 @@ export default function App() {
   const [err, setErr] = useState("");
   const [token, setToken] = useState(() => params.get("token") ?? "");
   const [watch, setWatch] = useState(token);
+  const watched = useWatched();
   const [small, setSmall] = useState<{ count: number; usd: number } | null>(null);
   const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
 
@@ -335,7 +338,20 @@ export default function App() {
                 ))}
                 </div>
                 <button onClick={() => { setRecent([]); store.set("recent", "[]"); }} aria-label="Clear recent coins"
-                  className="shrink-0 px-1 text-zinc-500 active:text-zinc-300">✕</button>
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-xs text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">✕</button>
+              </div>
+            )}
+            {watched.length > 0 && (
+              <div className="mt-2 flex items-center gap-2">
+                <span className="shrink-0 text-xs font-semibold text-zinc-500">Watching</span>
+                <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
+                  {watched.map((x) => (
+                    <button key={x.w} onClick={() => openWallet(x.w, x.name)}
+                      className="flex shrink-0 items-center gap-1 rounded-full bg-amber-300/10 px-3 py-1.5 text-sm font-semibold text-amber-200 ring-1 ring-inset ring-amber-300/25 active:bg-amber-300/20">
+                      ★ {x.name ?? `${x.w.slice(0, 4)}…${x.w.slice(-4)}`}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {watch && <div className="mt-5"><Flow key={watch} mint={watch} onMeta={remember} onClose={() => watchToken("")} /></div>}

@@ -5,12 +5,15 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, poolAddr } from "../_lib/cg.js";
 import { lastSaved, saveToken, saveTrades, sql } from "../_lib/db.js";
 import { fetchTrades } from "../_lib/trades.js";
+import { walletsToCheck } from "../_lib/db.js";
+import { collectWallet } from "../_lib/walletSwaps.js";
 
 export const maxDuration = 120;
 
 const COINS = 10;          // trending coins per run
 const FIRST_LOOK_H = 2;    // a coin we've never saved: start 2 hours back
 const MAX_PAGES = 4;       // 300 trades each
+const WALLETS = 25;        // watched wallets per run (longest-unchecked first)
 
 // Skip the stables and SOL itself: their "trades" say nothing about a wallet's skill.
 const SKIP = new Set([
@@ -58,5 +61,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error("collect", c.mint, (e as Error).message);
     }
   }
-  return res.status(200).json({ coins: done.length, saved: done.reduce((s, d) => s + d.saved, 0), done });
+  // watched wallets: their newest swaps on any coin (Helius, 10 credits each)
+  let walletTrades = 0, walletsChecked = 0;
+  for (const { wallet, last_sig } of await walletsToCheck(WALLETS)) {
+    try { walletTrades += await collectWallet(wallet, last_sig); walletsChecked++; }
+    catch (e) { console.error("collect wallet", wallet, (e as Error).message); }
+  }
+  return res.status(200).json({ coins: done.length, saved: done.reduce((s, d) => s + d.saved, 0), walletsChecked, walletTrades, done });
 }
