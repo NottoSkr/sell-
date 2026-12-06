@@ -78,7 +78,7 @@ export default function WalletRecord() {
     if (!w) return;
     let dead = false;
     setData(null); setErr(""); setFullState("idle");
-    getJson<{ record: Rec | null; coins: Coin[]; label?: string | null }>(`/api/wallet?w=${encodeURIComponent(w)}`)
+    getJson<{ record: Rec | null; coins: Coin[]; label?: string | null }>(`/api/wallet?w=${encodeURIComponent(w)}${reload ? `&fresh=${Date.now()}` : ""}`)
       .then((d) => {
         if (dead) return;
         setData(d);
@@ -140,7 +140,9 @@ export default function WalletRecord() {
         {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
         {!data && !err && <div className="mt-4 space-y-2">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
 
-        {data && !r && <p className="mt-4 text-zinc-400">coinfyi hasn’t seen this wallet buy anything yet. Records fill in as it trades coins coinfyi tracks.</p>}
+        {data && !r && <p className="mt-4 text-zinc-400">{watched.some((x) => x.w === w)
+          ? "No finished buys to score yet. Its trades are being saved, so its record fills in as it buys and sells (checked every 15 minutes)."
+          : "coinfyi hasn’t seen this wallet buy anything yet. Tap ☆ Watch to start saving its trades on every coin."}</p>}
 
         {r && (
           <>
