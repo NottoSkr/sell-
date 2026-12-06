@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
+import { toggleWatch, useWatched } from "./watchlist";
 
 // A wallet's track record, built from the trades coinfyi has saved.
 type Coin = {
@@ -62,6 +63,9 @@ export default function WalletRecord() {
   const [w, setW] = useState("");
   const [data, setData] = useState<{ record: Rec | null; coins: Coin[]; label?: string | null } | null>(null);
   const [err, setErr] = useState("");
+  const [reload, setReload] = useState(0);
+  const [watchNote, setWatchNote] = useState("");
+  const watched = useWatched();
   const [fullState, setFullState] = useState<"idle" | "checking" | "done">("idle");
 
   useEffect(() => {
@@ -90,7 +94,8 @@ export default function WalletRecord() {
       })
       .catch((e) => !dead && setErr((e as Error).message));
     return () => { dead = true; };
-  }, [w]);
+  }, [w, reload]);
+  useEffect(() => setWatchNote(""), [w]);
 
   if (!w) return null;
   const kol = KOLS[w];
@@ -111,9 +116,27 @@ export default function WalletRecord() {
               <a className="font-mono underline" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)} on Solscan</a>
             </div>
           </div>
-          <button onClick={() => setW("")} className="px-2 text-xl text-zinc-500">✕</button>
+          <div className="flex shrink-0 items-center gap-1">
+            {(() => {
+              const on = watched.some((x) => x.w === w);
+              const label = kol?.name ?? name ?? null;
+              return (
+                <button
+                  onClick={async () => {
+                    setWatchNote(on ? "" : "Watching… pulling its latest trades");
+                    const saved = await toggleWatch(w, label, !on);
+                    if (!on) { setWatchNote(saved ? `Watching · added ${saved} trades` : "Watching · new trades get added every 15 min"); setReload((n) => n + 1); }
+                  }}
+                  className={`rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ring-inset active:scale-95 ${on ? "bg-amber-300 text-zinc-900 ring-transparent" : "bg-white/[0.04] text-zinc-200 ring-white/15"}`}>
+                  {on ? "★ Watching" : "☆ Watch"}
+                </button>
+              );
+            })()}
+            <button onClick={() => setW("")} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/10">✕</button>
+          </div>
         </div>
 
+        {watchNote && <p className="mt-3 rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-200 ring-1 ring-inset ring-amber-300/20">{watchNote}</p>}
         {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
         {!data && !err && <div className="mt-4 space-y-2">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
 

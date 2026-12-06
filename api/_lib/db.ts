@@ -47,6 +47,14 @@ export function setup() {
       PRIMARY KEY (wallet, mint)
     )`);
     await sql.query(`CREATE INDEX IF NOT EXISTS wallet_coin_mint ON wallet_coin (mint)`);
+    // wallets people chose to watch: their swaps on ANY coin get collected (Helius), not just coins we track
+    await sql.query(`CREATE TABLE IF NOT EXISTS watched_wallets (
+      wallet text PRIMARY KEY,
+      watchers integer NOT NULL DEFAULT 0,
+      added_at timestamptz NOT NULL DEFAULT now(),
+      last_sig text,
+      checked_at timestamptz
+    )`);
     // names for wallets (e.g. a known trader's name from CoinGecko's trader lists)
     await sql.query(`CREATE TABLE IF NOT EXISTS wallet_label (
       wallet text PRIMARY KEY,
@@ -138,4 +146,35 @@ export async function labelOf(wallet: string): Promise<string | null> {
   if (!sql) return null;
   const r: any[] = await sql.query(`SELECT label FROM wallet_label WHERE wallet = $1`, [wallet]).catch(() => []);
   return r[0]?.label ?? null;
+}
+
+// +1 / -1 watcher. A wallet with 0 watchers stays in the table (its trades are already saved) but isn't collected.
+export async function setWatch(wallet: string, on: boolean) {
+  if (!sql) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO watched_wallets (wallet, watchers) VALUES ($1, GREATEST(0, $2))
+     ON CONFLICT (wallet) DO UPDATE SET watchers = GREATEST(0, watched_wallets.watchers + $2)`,
+    [wallet, on ? 1 : -1],
+  );
+}
+
+export async function walletsToCheck(limit: number): Promise<{ wallet: string; last_sig: string | null }[]> {
+  if (!sql) return [];
+  await setup();
+  return (await sql.query(
+    `SELECT wallet, last_sig FROM watched_wallets WHERE watchers > 0 ORDER BY checked_at NULLS FIRST LIMIT $1`, [limit],
+  )) as any[];
+}
+
+export async function markChecked(wallet: string, lastSig: string | null) {
+  if (!sql) return;
+  await sql.query(`UPDATE watched_wallets SET checked_at = now(), last_sig = COALESCE($2, last_sig) WHERE wallet = $1`, [wallet, lastSig]);
+}
+
+export async function knownTokens(mints: string[]): Promise<Set<string>> {
+  if (!sql || !mints.length) return new Set();
+  await setup();
+  const r: any[] = await sql.query(`SELECT mint FROM tokens WHERE mint = ANY($1::text[])`, [mints]);
+  return new Set(r.map((x) => x.mint));
 }
