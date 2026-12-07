@@ -1,5 +1,6 @@
 import Chart from "./Chart";
 import WName from "./WName";
+import FundCheck from "./FundCheck";
 import About, { useAbout } from "./About";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
@@ -401,6 +402,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                     ))}
                   </div>
                 )}
+                <FundCheck wallets={linked.wallets} />
                 <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.</p>
               </div>
             );
