@@ -13,7 +13,8 @@ import { findLinked, linkedText, verdict } from "./edge";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; mcap?: number | null; supply?: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; mcap?: number | null; supply?: number | null; complete: boolean;
+  windows?: Record<string, { buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null } | null>; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 // short track record from /api/wallet?ws=
 type Badge = { coins: number; wins: number; losses: number; earlyBuys: number; medianHoldMin: number | null; flips: number };
@@ -186,7 +187,14 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     return () => clearInterval(id);
   }, [live, metaReady, streaming, mint]);
 
-  const stats = useMemo(() => WINDOWS.map((w) => ({ ...w, ...windowStats(trades, w.ms) })), [trades]);
+  // Our own trades when they cover the whole window (live, updates every trade). When a coin is too busy for
+  // that, CoinGecko's buy/sell totals for the pool over that window (complete, refreshed when the coin reloads).
+  const stats = useMemo(() => WINDOWS.map((w) => {
+    const have = !meta ? 0 : meta.complete ? Infinity : meta.coveredHours * 36e5;
+    const cg = meta?.windows?.[w.k === "5m" ? "m5" : w.k];
+    if (w.ms > have * 1.05 && cg) return { ...w, ...cg, src: "cg" as const };
+    return { ...w, ...windowStats(trades, w.ms), src: "ours" as const };
+  }), [trades, meta]);
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
@@ -415,9 +423,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               const age = meta.launched ? Date.now() - meta.launched : Infinity;
               const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
               // our trades don't reach back far enough for this window (and don't cover the coin's whole life either)
-              const short = s.ms > haveMs * 1.05 && haveMs < age * 0.95;
+              const short = s.src === "ours" && s.ms > haveMs * 1.05 && haveMs < age * 0.95;
               // window is longer than the coin has existed, and we have every trade since it started
-              const young = !short && s.ms > age;
+              const young = !short && s.src === "ours" && s.ms > age;
               return (
                 <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
@@ -429,12 +437,13 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                   {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
                   {short && <div className="whitespace-nowrap text-[9px] text-amber-300/80">only {meta.coveredHours < 1 ? `${Math.round(meta.coveredHours * 60)}m` : `${meta.coveredHours.toFixed(1)}h`} of data</div>}
                   {young && <div className="whitespace-nowrap text-[9px] text-zinc-500">coin's whole life</div>}
+                  {s.src === "cg" && <div className="whitespace-nowrap text-[9px] text-zinc-500">via CoinGecko</div>}
                 </div>
               );
             })}
           </div>
           <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
-          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. “via CoinGecko” = this coin trades too fast for us to load every trade, so the box uses CoinGecko’s own buy/sell totals for the pool (refreshed when you reopen the coin). Faded box = no full data for that window yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
         </div>
       )}
 

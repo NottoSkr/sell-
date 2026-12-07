@@ -24,7 +24,24 @@ export async function topPool(mint: string) {
   const price = num(a.price_usd), fdv = num(a.fdv_usd);
   const mcap = num(a.market_cap_usd) ?? fdv;
   const supply = num(a.normalized_total_supply) ?? (fdv != null && price ? fdv / price : null);
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price, image, launched, change24, base, mcap, supply };
+  // CoinGecko's own buy/sell totals for the main pool, per window — complete even for coins too busy for us
+  // to page through every trade. Numbers are for the pool's base token, so flip them when our coin is the quote.
+  const pa = top?.attributes ?? {};
+  const windows: Record<string, { buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null } | null> = {};
+  for (const k of ["m5", "h1", "h6", "h24"]) {
+    const vol = num(pa.volume_usd?.[k]), tx = pa.transactions?.[k];
+    let buyV = num(pa.buy_volume_usd?.[k]);
+    const netV = num(pa.net_buy_volume_usd?.[k]);
+    if (vol == null || !tx) { windows[k] = null; continue; }
+    if (buyV == null && netV != null) buyV = (vol + netV) / 2;
+    if (buyV == null) { windows[k] = null; continue; }
+    let buy = buyV, sell = Math.max(0, vol - buyV), buyers = Number(tx.buyers) || 0, sellers = Number(tx.sellers) || 0;
+    let ch = num(pa.price_change_percentage?.[k]);
+    let change = ch == null ? null : ch / 100;
+    if (!base) { [buy, sell] = [sell, buy]; [buyers, sellers] = [sellers, buyers]; change = change == null ? null : 1 / (1 + change) - 1; }
+    windows[k] = { buy, sell, net: buy - sell, buyers, sellers, n: (Number(tx.buys) || 0) + (Number(tx.sells) || 0), change };
+  }
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price, image, launched, change24, base, mcap, supply, windows };
 }
 
 function toTrade(d: any, mint: string): Trade | null {
