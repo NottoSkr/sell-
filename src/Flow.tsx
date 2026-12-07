@@ -28,14 +28,14 @@ const usd = (n: number) => {
   if (a > 0 && a < 1) return "<$1";
   return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
 };
-// how long ago a token started trading, in plain words
+// age of the coin's oldest pool we know about. For old coins this can be younger than the coin itself.
 const age = (t: number) => {
   const d = (Date.now() - t) / 864e5;
-  if (d < 1 / 24) return `${Math.max(1, Math.round(d * 1440))} min old`;
-  if (d < 1) return `${Math.round(d * 24)}h old`;
-  if (d < 60) return `${Math.round(d)} days old`;
-  if (d < 730) return `${Math.round(d / 30.4)} months old`;
-  return `${(d / 365).toFixed(1)} years old`;
+  if (d < 1 / 24) return `${Math.max(1, Math.round(d * 1440))} min`;
+  if (d < 1) return `${Math.round(d * 24)}h`;
+  if (d < 60) return `${Math.round(d)} days`;
+  if (d < 730) return `${Math.round(d / 30.4)} months`;
+  return `${(d / 365).toFixed(1)} years`;
 };
 // token price: normal for $1+, more digits for tiny meme-coin prices
 export const fmtPrice = (p: number) =>
@@ -280,7 +280,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           )}
           {meta.launched && (
             <div className={`text-xs font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
-              🕒 {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""}
+              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""}
             </div>
           )}
           <div className="text-xs text-zinc-500">

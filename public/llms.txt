@@ -1,0 +1,17 @@
+# coinfyi
+
+> coinfyi.xyz is a free Solana tool. Paste a wallet to check every coin in it at once and see how much of each you could actually sell. Paste a coin to see who is buying and selling it, live. Not affiliated with Coin.fyi (the portfolio tracker).
+
+## What it does
+- Whole-wallet exit check: every coin in a Solana wallet, its value, its main pool's depth, the most you could sell before a 5% price drop, and an Easy exit / No exit label. Estimates from pool depth, not quotes.
+- Coin view: live trade stream, biggest buyers and sellers, top traders by all-time realized profit (from CoinGecko), holders and top-10 share, 7-day holder change, and wallets that may be linked (3+ wallets buying the same size within 2 seconds).
+- Wallet records: a wallet's profit, coins won, and how early it buys. Users can watch wallets.
+
+## Cost
+Free, no sign-up. Swaps inside coinfyi go through Jupiter with a 0.5% fee.
+
+## Pages
+- [Home](https://coinfyi.xyz/)
+- [Which of my Solana coins can I still sell?](https://coinfyi.xyz/can-i-sell/)
+
+Data: CoinGecko and GeckoTerminal. Not financial advice.
