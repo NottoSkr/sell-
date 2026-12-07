@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
+import { nameOf } from "./names";
 import { toggleWatch, useWatched } from "./watchlist";
 
 // A wallet's track record, built from the trades coinfyi has saved.
@@ -99,7 +100,7 @@ export default function WalletRecord() {
 
   if (!w) return null;
   const kol = KOLS[w];
-  const name = kol ? null : nameHint.get(w) ?? data?.label ?? null; // e.g. a known trader named by CoinGecko
+  const name = kol ? null : nameHint.get(w) ?? data?.label ?? nameOf(w) ?? null; // e.g. a known trader named by CoinGecko
   const r = data?.record;
   const decided = r ? r.wins + r.losses : 0;
 

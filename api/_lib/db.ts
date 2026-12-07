@@ -145,7 +145,7 @@ export async function saveLabels(rows: { wallet: string; label: string }[], sour
 export async function labelOf(wallet: string): Promise<string | null> {
   if (!sql) return null;
   const r: any[] = await sql.query(`SELECT label FROM wallet_label WHERE wallet = $1`, [wallet]).catch(() => []);
-  return r[0]?.label ?? null;
+  return r[0]?.label || null; // '' = looked up, no name
 }
 
 // +1 / -1 watcher. A wallet with 0 watchers stays in the table (its trades are already saved) but isn't collected.
@@ -177,4 +177,24 @@ export async function knownTokens(mints: string[]): Promise<Set<string>> {
   await setup();
   const r: any[] = await sql.query(`SELECT mint FROM tokens WHERE mint = ANY($1::text[])`, [mints]);
   return new Set(r.map((x) => x.mint));
+}
+
+// names for many wallets at once; '' rows are "looked up, nothing found" (kept so we don't ask again)
+export async function labelsOf(wallets: string[]): Promise<Map<string, { label: string; source: string; at: number }>> {
+  const out = new Map<string, { label: string; source: string; at: number }>();
+  if (!sql || !wallets.length) return out;
+  await setup();
+  const r: any[] = await sql.query(`SELECT wallet, label, source, updated_at FROM wallet_label WHERE wallet = ANY($1::text[])`, [wallets]).catch(() => []);
+  for (const x of r) out.set(x.wallet, { label: x.label, source: x.source, at: new Date(x.updated_at).getTime() });
+  return out;
+}
+
+export async function saveNoName(wallets: string[], source: string) {
+  if (!sql || !wallets.length) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO wallet_label (wallet, label, source) SELECT w, '', $2 FROM unnest($1::text[]) AS x(w)
+     ON CONFLICT (wallet) DO UPDATE SET updated_at = now() WHERE wallet_label.label = ''`,
+    [wallets, source],
+  );
 }

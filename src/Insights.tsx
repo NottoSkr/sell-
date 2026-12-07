@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { openWallet } from "./WalletRecord";
+import WName from "./WName";
+import { nameOf } from "./names";
 
 // CoinGecko-powered panels for the coin view: all-time top traders, and holders.
 type Trader = { w: string; label: string | null; pnl: number; realized: number; unrealized: number; avgBuy: number | null; buys: number; sells: number; bought: number; sold: number; balance: number | null };
@@ -35,9 +37,9 @@ export function useInsights(mint: string) {
 
 // wallet button: looks pressable, opens the wallet's track record
 const WalletBtn = ({ w, label }: { w: string; label?: string | null }) => (
-  <button onClick={() => openWallet(w, label)}
+  <button onClick={() => openWallet(w, label ?? nameOf(w))}
     className="inline-flex max-w-full items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-    <span className="truncate">{label || short(w)}</span><span className="text-zinc-500">›</span>
+    <WName w={w} label={label} /><span className="text-zinc-500">›</span>
   </button>
 );
 
