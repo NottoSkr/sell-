@@ -4,6 +4,7 @@ import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders } from "./Insights";
+import { findLinked, linkedText, verdict } from "./edge";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -239,6 +240,17 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   }
 
   // money and price disagree? say so plainly
+  // quick read: possibly linked wallets + one-line verdict
+  const linked = useMemo(() => findLinked(trades, priceNow), [trades, priceNow]);
+  const quick = useMemo(() => verdict({
+    windows: stats,
+    ageMs: meta?.launched ? Date.now() - meta.launched : null,
+    top10Pct: insights.data?.holders?.top10Pct ?? null,
+    holders7d: insights.data?.holdersChart?.change7d ?? null,
+    linked,
+  }), [stats, meta?.launched, insights.data, linked]);
+  const [showLinked, setShowLinked] = useState(false);
+
   const alert = useMemo(() => {
     for (const s of stats.slice(1, 3)) {
       if (s.change == null || s.n < 10) continue;
@@ -294,6 +306,43 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
 
+      {quick.lines.length > 0 && (
+        <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
+          quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
+          : quick.tone === "good" ? "bg-emerald-400/10 ring-emerald-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            {quick.tone === "bad" ? "🔴" : quick.tone === "warn" ? "🟡" : quick.tone === "good" ? "🟢" : "⚪"} Quick read
+          </div>
+          {quick.lines.map((l) => <p key={l} className="text-[15px] leading-snug text-zinc-100">{l}</p>)}
+        </div>
+      )}
+      {linked && (() => {
+        const t = linkedText(linked);
+        const hot = linked.status === "selling";
+        return (
+          <div className={`rounded-xl p-3.5 ring-1 ring-inset ${hot ? "bg-red-400/10 ring-red-400/30" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🔗 Possibly linked wallets</div>
+            <p className="text-sm text-zinc-100">{t.head}</p>
+            <p className="num mt-1 text-xs text-zinc-400">{t.money}</p>
+            <p className={`mt-1 text-sm font-semibold ${hot ? "text-red-300" : linked.status === "buying" ? "text-amber-200" : "text-zinc-300"}`}>{t.now}</p>
+            <button onClick={() => setShowLinked(!showLinked)}
+              className="mt-2 rounded-full bg-white/[0.05] px-3 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+              {showLinked ? "Hide wallets ⌃" : `Show the ${linked.wallets.length} wallets ⌄`}
+            </button>
+            {showLinked && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {linked.wallets.map((w) => (
+                  <button key={w} onClick={() => openWallet(w)}
+                    className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+                    {short(w)}<span className="text-zinc-500">›</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.</p>
+          </div>
+        );
+      })()}
       {meta.pool && (
         <div>
           <div className="-mx-3 h-[62vh] min-h-[380px] max-h-[600px] overflow-hidden rounded-xl ring-1 ring-white/[0.06] sm:-mx-1">
