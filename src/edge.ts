@@ -1,0 +1,123 @@
+// The "quick read" on a coin: a one-line verdict and a possibly-linked-wallets check.
+// Pure functions (no React) so they can be tested with plain data.
+
+export type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
+type Win = { k: string; net: number; buyers: number; sellers: number; n: number; change: number | null };
+
+const money = (n: number) => {
+  const a = Math.abs(n);
+  const s = a >= 1e6 ? `$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `$${(a / 1e3).toFixed(1)}K` : `$${a.toFixed(0)}`;
+  return n < 0 ? `−${s}` : s;
+};
+const ago = (ms: number) => (ms < 60e3 ? "just now" : ms < 3600e3 ? `${Math.round(ms / 60e3)} min ago` : `${(ms / 3600e3).toFixed(1)}h ago`);
+
+// ---------- possibly linked wallets ----------
+
+export type Linked = {
+  wallets: string[];
+  bursts: number;            // separate times they bought together
+  bought: number; sold: number; holding: number;
+  status: "buying" | "selling" | "holding" | "sold";
+  lastSellAgo: number | null; // ms since their latest sell
+};
+
+const BURST_MS = 2000;   // bought within 2 seconds of each other
+const MIN_WALLETS = 3;   // at least 3 different wallets
+const SAME_SIZE = 0.25;  // and similar bag sizes (within 25% of the group's middle size)
+
+/**
+ * Wallets that bought similar-size bags within the same couple of seconds. On busy coins plenty of
+ * wallets buy in the same second by chance, so we also require the sizes to match, which bots and
+ * one person splitting across wallets tend to do. It's a "may be linked" flag, not proof.
+ */
+export function findLinked(trades: Trade[], priceNow: number | null, now = Date.now()): Linked | null {
+  const buys = trades.filter((x) => x.k === "b").sort((a, b) => a.t - b.t);
+  const members = new Set<string>();
+  let bursts = 0;
+  for (let i = 0; i < buys.length; ) {
+    let j = i;
+    while (j + 1 < buys.length && buys[j + 1].t - buys[i].t <= BURST_MS) j++;
+    const group = buys.slice(i, j + 1);
+    i = j + 1;
+    // one buy per wallet (its biggest) so a single wallet spamming doesn't count
+    const per = new Map<string, number>();
+    for (const g of group) per.set(g.w, Math.max(per.get(g.w) ?? 0, g.usd));
+    if (per.size < MIN_WALLETS) continue;
+    const sizes = [...per.values()].sort((a, b) => a - b);
+    const mid = sizes[Math.floor(sizes.length / 2)];
+    const alike = [...per].filter(([, v]) => mid > 0 && Math.abs(v - mid) / mid <= SAME_SIZE);
+    if (alike.length < MIN_WALLETS || mid < 5) continue; // ignore dust-sized buys
+    bursts++;
+    for (const [w] of alike) members.add(w);
+  }
+  if (!members.size) return null;
+
+  const wallets = [...members].slice(0, 30);
+  const set = new Set(wallets);
+  let bought = 0, sold = 0, tokens = 0, recentBuy = 0, recentSell = 0, lastSell = 0;
+  for (const x of trades) {
+    if (!set.has(x.w)) continue;
+    const tok = x.p ? x.usd / x.p : 0;
+    if (x.k === "b") { bought += x.usd; tokens += tok; if (now - x.t < 10 * 60e3) recentBuy += x.usd; }
+    else { sold += x.usd; tokens -= tok; lastSell = Math.max(lastSell, x.t); if (now - x.t < 10 * 60e3) recentSell += x.usd; }
+  }
+  const holding = priceNow != null ? Math.max(0, tokens) * priceNow : 0;
+  const status: Linked["status"] =
+    recentSell > recentBuy && recentSell > 0 ? "selling"
+    : recentBuy > 0 ? "buying"
+    : holding < bought * 0.1 ? "sold"
+    : "holding";
+  return { wallets, bursts, bought, sold, holding, status, lastSellAgo: lastSell ? now - lastSell : null };
+}
+
+export function linkedText(l: Linked) {
+  const head = `${l.wallets.length} wallets bought same-size bags within 2 seconds of each other${l.bursts > 1 ? ` (${l.bursts} times)` : ""}.`;
+  const money3 = `Together: in ${money(l.bought)} · out ${money(l.sold)} · still holding about ${money(l.holding)}.`;
+  const now =
+    l.status === "selling" ? `They're selling now (last sell ${ago(l.lastSellAgo ?? 0)}).`
+    : l.status === "buying" ? "They're still buying."
+    : l.status === "sold" ? "They've mostly sold out."
+    : "They're holding, not trading right now.";
+  return { head, money: money3, now };
+}
+
+// ---------- one-line verdict ----------
+
+export type Verdict = { tone: "good" | "warn" | "bad" | "neutral"; lines: string[] };
+
+export function verdict(o: {
+  windows: Win[];              // 5m, 1h, 6h, 24h
+  ageMs: number | null;        // how old the coin is
+  top10Pct: number | null;     // % of supply held by the top 10 wallets
+  holders7d: number | null;    // holder count change over 7 days (0.05 = +5%)
+  linked: Linked | null;
+}): Verdict {
+  const bad: string[] = [], good: string[] = [], info: string[] = [];
+  const { ageMs, top10Pct, holders7d, linked } = o;
+
+  if (ageMs != null && ageMs < 864e5) {
+    const age = ageMs < 3600e3 ? `${Math.max(1, Math.round(ageMs / 60e3))} min` : `${Math.round(ageMs / 3600e3)}h`;
+    bad.push(`Brand new (${age} old).`);
+  }
+  if (linked?.status === "selling") bad.push(`Possibly linked wallets are selling (${ago(linked.lastSellAgo ?? 0)}).`);
+  if (top10Pct != null) {
+    if (top10Pct >= 50) bad.push(`Top 10 wallets hold ${top10Pct.toFixed(0)}% — a few can sink it.`);
+    else if (top10Pct >= 30) info.push(`Top 10 wallets hold ${top10Pct.toFixed(0)}%.`);
+    else good.push(`Spread out: top 10 hold only ${top10Pct.toFixed(0)}%.`);
+  }
+  if (holders7d != null) {
+    if (holders7d >= 0.05) good.push(`Holders growing (+${(holders7d * 100).toFixed(0)}% this week).`);
+    else if (holders7d <= -0.03) bad.push(`Holders leaving (${(holders7d * 100).toFixed(0)}% this week).`);
+  }
+  const h1 = o.windows.find((w) => w.k === "1h");
+  if (h1 && h1.n >= 10) {
+    if (h1.net > 0 && h1.buyers >= h1.sellers) good.push(`More buying than selling in the last hour (+${money(h1.net)}).`);
+    else if (h1.net < 0) bad.push(`Sellers outweigh buyers in the last hour (${money(h1.net)}).`);
+    else info.push(`Buying and selling about even in the last hour.`);
+  }
+  if (linked?.status === "buying") info.push(`Possibly linked wallets are still buying.`);
+
+  const tone = bad.length >= 2 ? "bad" : bad.length === 1 ? "warn" : good.length ? "good" : "neutral";
+  // most important first: warnings, then good news, then neutral facts; three lines max
+  return { tone, lines: [...bad, ...good, ...info].slice(0, 3) };
+}
