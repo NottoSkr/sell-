@@ -1,6 +1,6 @@
 // GET /api/cron/collect — runs every 15 minutes (vercel.json).
 // Saves new trades for Solana's trending coins (CoinGecko onchain trending pools), so wallet track records
-// cover more than the coins people happen to open. About 15 CoinGecko calls per run.
+// cover more than the coins people happen to open. Usually 15–30 CoinGecko calls per run; busy coins can use up to 12 pages each.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, poolAddr } from "../_lib/cg.js";
 import { lastSaved, saveToken, saveTrades, sql } from "../_lib/db.js";
@@ -12,7 +12,7 @@ export const maxDuration = 120;
 
 const COINS = 10;          // trending coins per run
 const FIRST_LOOK_H = 2;    // a coin we've never saved: start 2 hours back
-const MAX_PAGES = 4;       // 300 trades each
+const MAX_PAGES = 12;      // 300 trades each; enough to keep up with a very busy coin between runs
 const WALLETS = 25;        // watched wallets per run (longest-unchecked first)
 
 // Skip the stables and SOL itself: their "trades" say nothing about a wallet's skill.
