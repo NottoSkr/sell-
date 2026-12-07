@@ -105,9 +105,10 @@ export function verdict(o: {
     else if (top10Pct >= 30) info.push(`Top 10 wallets hold ${top10Pct.toFixed(0)}%.`);
     else good.push(`Spread out: top 10 hold only ${top10Pct.toFixed(0)}%.`);
   }
+  const span = ageMs != null && ageMs < 7 * 864e5 ? "since launch" : "this week";
   if (holders7d != null) {
-    if (holders7d >= 0.05) good.push(`Holders growing (+${(holders7d * 100).toFixed(0)}% this week).`);
-    else if (holders7d <= -0.03) bad.push(`Holders leaving (${(holders7d * 100).toFixed(0)}% this week).`);
+    if (holders7d >= 0.05) good.push(`Holders growing (+${(holders7d * 100).toFixed(0)}% ${span}).`);
+    else if (holders7d <= -0.03) bad.push(`Holders leaving (${(holders7d * 100).toFixed(0)}% ${span}).`);
   }
   const h1 = o.windows.find((w) => w.k === "1h");
   if (h1 && h1.n >= 10) {
