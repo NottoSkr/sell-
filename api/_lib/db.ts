@@ -62,6 +62,15 @@ export function setup() {
       source text NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
+    // who sent each wallet its first SOL — never changes, so it's saved for good
+    await sql.query(`CREATE TABLE IF NOT EXISTS wallet_funder (
+      wallet text PRIMARY KEY,
+      funder text,                    -- null = couldn't tell (old busy wallet, or no SOL ever received)
+      name text,
+      kind text,
+      funded_at timestamptz,
+      checked_at timestamptz NOT NULL DEFAULT now()
+    )`);
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -196,5 +205,27 @@ export async function saveNoName(wallets: string[], source: string) {
     `INSERT INTO wallet_label (wallet, label, source) SELECT w, '', $2 FROM unnest($1::text[]) AS x(w)
      ON CONFLICT (wallet) DO UPDATE SET updated_at = now() WHERE wallet_label.label = ''`,
     [wallets, source],
+  );
+}
+
+export type Funder = { funder: string | null; name: string | null; kind: string | null; at: number | null };
+
+export async function fundersOf(wallets: string[]): Promise<Map<string, Funder>> {
+  const out = new Map<string, Funder>();
+  if (!sql || !wallets.length) return out;
+  await setup();
+  const r: any[] = await sql.query(`SELECT wallet, funder, name, kind, funded_at FROM wallet_funder WHERE wallet = ANY($1::text[])`, [wallets]).catch(() => []);
+  for (const x of r) out.set(x.wallet, { funder: x.funder, name: x.name, kind: x.kind, at: x.funded_at ? new Date(x.funded_at).getTime() : null });
+  return out;
+}
+
+export async function saveFunders(rows: { wallet: string; f: Funder }[]) {
+  if (!sql || !rows.length) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO wallet_funder (wallet, funder, name, kind, funded_at)
+     SELECT w, f, n, k, to_timestamp(a / 1000.0) FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::float8[]) AS x(w, f, n, k, a)
+     ON CONFLICT (wallet) DO UPDATE SET funder = EXCLUDED.funder, name = EXCLUDED.name, kind = EXCLUDED.kind, funded_at = EXCLUDED.funded_at, checked_at = now()`,
+    [rows.map((r) => r.wallet), rows.map((r) => r.f.funder), rows.map((r) => r.f.name), rows.map((r) => r.f.kind), rows.map((r) => r.f.at)],
   );
 }
