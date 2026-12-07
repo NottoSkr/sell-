@@ -414,8 +414,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               // window reaches past the data we have (busy coin) or past the coin's whole life
               const age = meta.launched ? Date.now() - meta.launched : Infinity;
               const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
-              const short = s.ms > haveMs * 1.05 && s.ms <= age;
-              const young = s.ms > age;
+              // our trades don't reach back far enough for this window (and don't cover the coin's whole life either)
+              const short = s.ms > haveMs * 1.05 && haveMs < age * 0.95;
+              // window is longer than the coin has existed, and we have every trade since it started
+              const young = !short && s.ms > age;
               return (
                 <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
