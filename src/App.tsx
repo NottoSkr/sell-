@@ -441,7 +441,7 @@ export default function App() {
             <span className="flex items-center gap-1.5">Data provided by <a className="inline-flex align-middle" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/coingecko.svg" alt="CoinGecko" className="h-4 w-auto" /></a></span>
             <span className="flex items-center gap-1.5">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3.5 w-auto" /></a></span>
           </span>
-          <span className="mt-2 block">Charts by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a> · Wallets via Helius · Not financial advice</span>
+          <span className="mt-2 block">Powered by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko API</a> · Charts by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a> · Wallets via Helius · Not financial advice</span>
         </footer>
       </main>
       <Install />
