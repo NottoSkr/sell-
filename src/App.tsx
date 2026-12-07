@@ -46,6 +46,70 @@ function verdict(b: Bag): { label: string; tone: Tone } {
   return { label: "Exit trap", tone: "bad" };
 }
 
+// Home-screen guide: how to use coinfyi and what everything means. Shown until a wallet is checked.
+const STEPS = [
+  { t: "Paste your wallet", d: "Just your public address. No connecting, no sign-up. Never type your seed phrase anywhere." },
+  { t: "See every coin at once", d: "What each coin is worth on paper, and how much of it the pools can actually take." },
+  { t: "Tap a coin to go deeper", d: "Who’s buying and selling it live, who’s really in profit, and wallets moving together." },
+];
+const LABELS: { tone: Tone; label: string; d: string }[] = [
+  { tone: "good", label: "Easy exit", d: "Selling your whole bag moves the price less than 2%." },
+  { tone: "warn", label: "Sell in pieces", d: "Selling it all at once costs you 2–10%. Smaller sells do better." },
+  { tone: "bad", label: "Exit trap", d: "Selling it all would knock the price down more than 10%." },
+  { tone: "bad", label: "No exit", d: "No pool with money in it. Nothing to sell into right now." },
+];
+const FAQ = [
+  { q: "Is it safe?", a: "coinfyi only reads public data. You paste an address, nothing gets connected or signed, and we never ask for a seed phrase or private key." },
+  { q: "Is it free?", a: "Checking is free. If you swap inside coinfyi, the swap goes through Jupiter with a 0.5% fee." },
+  { q: "How exact are the exit numbers?", a: "They’re estimates from how much money is in each coin’s pool right now. Always check the live swap quote before you sell." },
+  { q: "Where does the data come from?", a: "Prices, pools, trades and top traders come from CoinGecko and GeckoTerminal, updated live." },
+  { q: "Is this Coin.fyi?", a: "No. coinfyi.xyz is its own Solana tool and isn’t connected to Coin.fyi." },
+];
+
+function Guide() {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <section className="mt-8 space-y-6 pb-4">
+      <div>
+        <h2 className="font-display text-lg font-bold">How it works</h2>
+        <ol className="mt-3 space-y-2">
+          {STEPS.map((s, i) => (
+            <li key={s.t} className="flex gap-3 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-white/[0.06]">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-400/15 text-sm font-bold text-emerald-300">{i + 1}</span>
+              <div><div className="font-semibold">{s.t}</div><p className="mt-0.5 text-sm text-zinc-400">{s.d}</p></div>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div>
+        <h2 className="font-display text-lg font-bold">What the labels mean</h2>
+        <div className="mt-3 space-y-2 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-white/[0.06]">
+          {LABELS.map((l) => (
+            <div key={l.label} className="flex items-start gap-3">
+              <div className="w-[118px] shrink-0"><Chip tone={l.tone}>{l.label}</Chip></div>
+              <p className="text-sm text-zinc-400">{l.d}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <h2 className="font-display text-lg font-bold">Questions</h2>
+        <div className="mt-3 space-y-2">
+          {FAQ.map((f, i) => (
+            <div key={f.q}>
+              <button onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}
+                className="flex w-full items-center justify-between rounded-xl bg-white/[0.04] px-4 py-3 text-left font-semibold ring-1 ring-inset ring-white/[0.08] active:bg-white/10">
+                {f.q}<span className={`text-zinc-400 transition ${open === i ? "rotate-90" : ""}`}>›</span>
+              </button>
+              {open === i && <p className="px-4 pt-2 text-sm text-zinc-400">{f.a}</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
@@ -268,6 +332,8 @@ export default function App() {
                 </button>
               </p>
             )}
+
+            {!bags && !loading && <Guide />}
 
             {loading && <div className="mt-6 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-2xl bg-white/[0.03]" />)}</div>}
 

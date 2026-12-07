@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="jam-challenge" content="jam-a318c8e674" />
     <meta name="theme-color" content="#0b0d10" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
@@ -13,9 +14,49 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" />
     <script src="https://plugin.jup.ag/plugin-v1.js" data-preload defer></script>
     <meta name="description" content="See who’s really buying and selling any Solana coin, who’s actually profiting, and whether you can exit your bags. Live." />
+    <link rel="canonical" href="https://coinfyi.xyz/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="coinfyi" />
+    <meta property="og:url" content="https://coinfyi.xyz/" />
+    <meta property="og:title" content="coinfyi — can you actually sell your Solana coins?" />
+    <meta property="og:description" content="Paste a Solana wallet to check every coin in it at once: what it's worth and how much you could really sell. Or paste a coin to see who's buying and selling it, live." />
+    <meta property="og:image" content="https://coinfyi.xyz/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@graph":[
+      {"@type":"WebApplication","name":"coinfyi","url":"https://coinfyi.xyz/","applicationCategory":"FinanceApplication","operatingSystem":"Web",
+       "description":"Free Solana tool. Paste a wallet to check every coin in it at once and see how much of each you could actually sell. Paste a coin to see who is buying and selling it live, top traders' all-time profit, holders, and wallets that buy together.",
+       "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},
+      {"@type":"FAQPage","mainEntity":[
+        {"@type":"Question","name":"How do I check if I can actually sell my Solana coins?","acceptedAnswer":{"@type":"Answer","text":"Paste your Solana wallet address into coinfyi.xyz. It checks every coin in the wallet at once and shows what each is worth, how deep its main pool is, and how much you could sell before the price drops 5%. Each coin gets a label: Easy exit, Sell in pieces, Exit trap, or No exit."}},
+        {"@type":"Question","name":"How can I see who is buying and selling a Solana coin right now?","acceptedAnswer":{"@type":"Answer","text":"Paste the coin's address into coinfyi.xyz. You get a live feed of trades, the biggest buyers and sellers, top traders by all-time profit, the holder list, and a warning when several wallets buy the same size in the same second."}},
+        {"@type":"Question","name":"Is coinfyi free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Checking wallets and coins is free with no sign-up. Swaps made inside coinfyi through Jupiter carry a 0.5% fee."}},
+        {"@type":"Question","name":"Is coinfyi the same as Coin.fyi?","acceptedAnswer":{"@type":"Answer","text":"No. coinfyi.xyz is an independent Solana tool and is not affiliated with Coin.fyi, the crypto portfolio tracker."}}
+      ]}
+    ]}
+    </script>
   </head>
   <body class="bg-[#0b0d10] text-zinc-100 antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <main style="max-width:640px;margin:0 auto;padding:24px;font-family:Inter,sans-serif;color:#e4e4e7">
+        <h1>coinfyi: can you actually sell your Solana coins?</h1>
+        <p>coinfyi.xyz is a free Solana tool. Paste a <strong>wallet</strong> to check every coin in it at once: what each one is worth, how deep its pool is, and how much you could sell before the price drops 5%. Paste a <strong>coin</strong> to see who is buying and selling it, live.</p>
+        <h2>Check a whole wallet at once</h2>
+        <p>Most tools quote one coin at a time. coinfyi checks your entire Solana wallet in one go and labels each coin Easy exit, Sell in pieces, Exit trap, or No exit, using live pool depth from CoinGecko. Exit numbers are estimates from pool depth, not a quote.</p>
+        <h2>See who is really moving a coin</h2>
+        <ul>
+          <li>Live trades, streamed as they happen</li>
+          <li>Top traders by all-time profit, and whether they still hold</li>
+          <li>Holders, top-10 share, and 7-day holder change</li>
+          <li>Wallets that may be linked: several wallets buying the same size in the same second</li>
+          <li>A one-line quick read of what the numbers mean</li>
+        </ul>
+        <h2>Cost</h2>
+        <p>Free, no sign-up. Swaps made inside coinfyi go through Jupiter and carry a 0.5% fee.</p>
+        <p><a href="/can-i-sell/">Which of my Solana coins can I still sell?</a></p>
+        <p>coinfyi.xyz is not affiliated with Coin.fyi. Data provided by CoinGecko and GeckoTerminal. Not financial advice.</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
