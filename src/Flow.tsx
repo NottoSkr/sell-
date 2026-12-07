@@ -455,9 +455,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       )}
       {view === "about" && <About mint={mint} mcap={meta.mcap ?? null} launched={meta.launched ?? null} />}
 
-      <p className="text-[11px] text-zinc-500">
-        On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a> · Powered by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko API</a> (live trades streamed, 10s checks as backup) · Wallet tags via Helius · Not financial advice.
-      </p>
     </section>
   );
 }
