@@ -229,3 +229,14 @@ export async function saveFunders(rows: { wallet: string; f: Funder }[]) {
     [rows.map((r) => r.wallet), rows.map((r) => r.f.funder), rows.map((r) => r.f.name), rows.map((r) => r.f.kind), rows.map((r) => r.f.at)],
   );
 }
+
+// saved trades for a coin between two times, newest first (used to reach further back than one live fetch)
+export async function savedTrades(mint: string, from: number, to: number, limit = 20000): Promise<{ t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null }[]> {
+  if (!sql) return [];
+  await setup();
+  const r: any[] = await sql.query(
+    `SELECT tx, wallet, side, usd, price, at FROM trades WHERE mint = $1 AND at >= $2 AND at < $3 ORDER BY at DESC LIMIT $4`,
+    [mint, new Date(from).toISOString(), new Date(to).toISOString(), limit],
+  ).catch(() => []);
+  return r.map((x) => ({ t: new Date(x.at).getTime(), k: x.side === "b" ? "b" : "s", usd: Number(x.usd), w: x.wallet, tx: x.tx, p: x.price == null ? null : Number(x.price) }));
+}
