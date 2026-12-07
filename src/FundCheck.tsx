@@ -22,7 +22,7 @@ export default function FundCheck({ wallets }: { wallets: string[] }) {
 
   // group wallets by funder
   const groups = new Map<string, string[]>();
-  for (const w of wallets) { const f = data[w]?.funder; if (f) groups.set(f, [...(groups.get(f) ?? []), w]); }
+  for (const w of wallets) { const f = data[w]?.funder; if (f && f !== w) groups.set(f, [...(groups.get(f) ?? []), w]); }
   // a funder that is itself one of the group counts too (one wallet funded the others)
   const shared = [...groups.entries()].filter(([f, ws]) => ws.length >= 2 || (ws.length >= 1 && wallets.includes(f))).sort((a, b) => b[1].length - a[1].length);
   const real = shared.filter(([f]) => !isExchange(data[groups.get(f)![0]]!));
@@ -44,7 +44,9 @@ export default function FundCheck({ wallets }: { wallets: string[] }) {
         const fd = data[ws[0]]!;
         return (
           <div key={f} className={`rounded-xl p-3 ring-1 ring-inset ${COLORS[i % COLORS.length]}`}>
-            <p className="text-sm font-semibold text-zinc-100">✅ {ws.length + (wallets.includes(f) && !ws.includes(f) ? 1 : 0)} of these wallets got their first SOL from the same wallet</p>
+            <p className="text-sm font-semibold text-zinc-100">✅ {wallets.includes(f)
+              ? `${ws.length + 1} of these wallets are connected: one sent the first SOL to ${ws.length === 1 ? "another" : `${ws.length} others`}`
+              : `${ws.length} of these wallets got their first SOL from the same wallet`}</p>
             <button onClick={() => openWallet(f)} className="mt-1 inline-flex items-center gap-1 rounded-md bg-black/30 px-1.5 py-0.5 font-mono text-[13px] text-zinc-100 ring-1 ring-inset ring-white/15">
               funder: <WName w={f} label={fd.name} /><span className="text-zinc-400">›</span>
             </button>

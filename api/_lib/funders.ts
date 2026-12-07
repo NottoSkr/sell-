@@ -46,8 +46,12 @@ async function viaChain(w: string): Promise<Funder | null | undefined> {
 }
 
 async function lookUp(w: string): Promise<Funder | undefined> {
-  try { const h = await viaHelius(w); if (h !== undefined) return h ?? undefined; } catch { /* try the chain */ }
-  try { return (await viaChain(w)) ?? undefined; } catch { return undefined; }
+  let f: Funder | undefined;
+  try { const h = await viaHelius(w); if (h !== undefined) f = h ?? undefined; } catch { /* try the chain */ }
+  if (f === undefined) { try { f = (await viaChain(w)) ?? undefined; } catch { f = undefined; } }
+  // a wallet can't fund itself (seed-account creation can look like it); treat as unknown
+  if (f && f.funder === w) f = { ...f, funder: null };
+  return f;
 }
 
 export async function fundersFor(wallets: string[]): Promise<Record<string, Funder>> {
