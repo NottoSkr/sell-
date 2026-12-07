@@ -244,6 +244,12 @@ export default function App() {
   const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
 
   useEffect(() => store.set("tab", tab), [tab]);
+  // a coin tapped on a wallet's page opens here
+  useEffect(() => {
+    const on = (e: Event) => { watchToken((e as CustomEvent<string>).detail); scrollTo({ top: 0, behavior: "smooth" }); };
+    window.addEventListener("coinfyi:coin", on);
+    return () => window.removeEventListener("coinfyi:coin", on);
+  });
 
   async function run(w = wallet) {
     const addr = w.trim();

@@ -16,6 +16,11 @@ type Rec = {
 
 /** Open a wallet's record from anywhere: openWallet("<address>") */
 const nameHint = new Map<string, string>();
+
+// open a coin on the Watch screen (App listens for this)
+export function openCoin(mint: string) {
+  window.dispatchEvent(new CustomEvent("coinfyi:coin", { detail: mint }));
+}
 export const openWallet = (w: string, label?: string | null) => {
   if (label) nameHint.set(w, label);
   window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
@@ -158,12 +163,13 @@ export default function WalletRecord() {
             </p>
 
             <div className="mt-4 mb-1 flex items-baseline justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Coin by coin · tap to open</span>
               {fullState === "checking" && <span className="animate-pulse text-[10px] text-zinc-500">checking CoinGecko for full history…</span>}
               {fullState === "done" && data.coins.some((c) => c.full) && <span className="text-[10px] text-zinc-500">✓ = full history from CoinGecko</span>}
             </div>
             {data.coins.map((c) => (
-              <div key={c.mint} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2.5">
+              <button key={c.mint} onClick={() => { setW(""); openCoin(c.mint); }}
+                className="flex w-full items-center justify-between gap-2 border-b border-white/[0.05] py-2.5 text-left active:bg-white/[0.04]">
                 <div className="flex min-w-0 items-center gap-2.5">
                   {c.image ? <img src={c.image} alt="" className="h-8 w-8 shrink-0 rounded-full" /> : <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
                   <div className="min-w-0">
@@ -172,8 +178,11 @@ export default function WalletRecord() {
                     {(c.earlierSold ?? 0) >= 1 && <div className="text-[10px] text-amber-300/80">+ sold {usd(c.earlierSold!).replace("+", "")} from buys before coinfyi was watching (not counted)</div>}
                   </div>
                 </div>
-                <div className={`num shrink-0 font-display font-semibold ${c.pnl >= 1 ? "text-emerald-300" : c.pnl <= -1 ? "text-red-300" : "text-zinc-400"}`}>{Math.abs(c.pnl) < 1 ? "even" : usd(c.pnl)}</div>
-              </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <div className={`num font-display font-semibold ${c.pnl >= 1 ? "text-emerald-300" : c.pnl <= -1 ? "text-red-300" : "text-zinc-400"}`}>{Math.abs(c.pnl) < 1 ? "even" : usd(c.pnl)}</div>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.05] text-zinc-400 ring-1 ring-inset ring-white/10">›</span>
+                </div>
+              </button>
             ))}
           </>
         )}
