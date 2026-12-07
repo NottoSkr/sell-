@@ -465,7 +465,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {span === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
         </div>
       )}
-      {view === "holders" && <Holders data={insights.data} failed={insights.failed} />}
+      {view === "holders" && <Holders data={insights.data} failed={insights.failed} mint={mint} pool={meta.pool} priceNow={priceNow} />}
       {view === "trades" && (
         <div className="space-y-3">
           <Seg value={feed} onChange={setFeed} options={[["live", live ? "Live •" : "Latest"], ["big", "Biggest"]]} />

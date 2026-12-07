@@ -89,10 +89,31 @@ function Spark({ series }: { series: [number, number][] }) {
   return <svg viewBox={`0 0 ${W} ${H}`} className="h-8 w-28" aria-hidden><polyline points={pts} fill="none" stroke={up ? "#34d399" : "#f87171"} strokeWidth="2" strokeLinejoin="round" /></svg>;
 }
 
-export function Holders({ data, failed }: { data: Insights | null; failed: boolean }) {
-  if (failed || (data && !data.holders && !data.holdersChart)) return <p className="py-2 text-sm text-zinc-500">Holder data isn’t available for this coin right now.</p>;
-  if (!data) return <Loading />;
-  const c = data.holdersChart, h = data.holders;
+type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null }[] };
+
+// top 10 straight from the chain, refreshed every 20s while the Holders section is open
+function useLiveHolders(mint: string, pool: string) {
+  const [d, setD] = useState<LiveHolders | null>(null);
+  useEffect(() => {
+    let dead = false;
+    const load = () => fetch(`/api/holders?mint=${mint}&pool=${pool}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j?.rows) setD(j); }).catch(() => {});
+    load(); const id = setInterval(load, 20_000);
+    return () => { dead = true; clearInterval(id); };
+  }, [mint, pool]);
+  return d;
+}
+
+export function Holders({ data, failed, mint, pool, priceNow }: { data: Insights | null; failed: boolean; mint: string; pool: string; priceNow: number | null }) {
+  const live = useLiveHolders(mint, pool);
+  if (!live && (failed || (data && !data.holders && !data.holdersChart))) return <p className="py-2 text-sm text-zinc-500">Holder data isn’t available for this coin right now.</p>;
+  if (!data && !live) return <Loading />;
+  const c = data?.holdersChart ?? null;
+  const h = live
+    ? { top10Pct: live.top10Pct, rows: live.rows.map((r) => ({ rank: r.rank, w: r.w, label: r.label, pct: r.pct, value: r.value ?? (r.amount != null && priceNow != null ? r.amount * priceNow : null) })) }
+    : data?.holders ?? null;
+  // holders chart covers up to 7 days; for a younger coin it's "since launch"
+  const span = c ? c.series[c.series.length - 1][0] - c.series[0][0] : 0;
+  const period = span >= 6.5 * 864e5 ? "in 7d" : "since launch";
   const heavy = h && h.top10Pct >= 50;
   return (
     <div className="space-y-3">
@@ -101,7 +122,9 @@ export function Holders({ data, failed }: { data: Insights | null; failed: boole
           <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Holders</div>
             <div className="num font-display text-lg font-bold">{c.count.toLocaleString()}</div>
-            {c.change7d != null && <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% in 7d · {c.change7d >= 0 ? "growing" : "bleeding"}</div>}
+            {c.change7d != null && (Math.abs(c.change7d) < 0.005
+              ? <div className="text-[11px] font-semibold text-zinc-400">steady {period}</div>
+              : <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% {period} · {c.change7d >= 0 ? "growing" : "shrinking"}</div>)}
             <Spark series={c.series} />
           </div>
         )}
@@ -128,7 +151,7 @@ export function Holders({ data, failed }: { data: Insights | null; failed: boole
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-zinc-500">Holder data: CoinGecko top holders and holders chart (beta). Pools and exchange wallets can appear in the top 10.</p>
+      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count and chart: CoinGecko. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
     </div>
   );
 }
