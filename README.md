@@ -13,19 +13,25 @@ On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) / [Coin
 
 ## Features
 
+- **One box for coins and wallets.** Paste a Solana coin to watch it, or a wallet to open its track record. coinfyi tells them apart (a CoinGecko token lookup that comes back empty means it's a wallet).
 - **Live tape (Watch).** Paste a Solana token mint (or tap BONK / WIF to try it). coinfyi loads every trade on that token’s main pool for the last 24 hours, then streams new trades live over Coingecko’s WebSocket as they happen (falling back to a check every 10 seconds if the stream is unavailable). Each row shows buy or sell, the wallet, the USD size, and a Solscan link to the transaction.
-- **Price and chart.** Current price and 24h change at the top of every coin, plus the GeckoTerminal price chart embedded above Buy / Sell. Holdings in My Bags show price per token.
+- **Price and chart.** Current price, market cap and 24h change at the top of every coin. The chart is built with TradingView Lightweight Charts on Coingecko's pool OHLCV candles: market cap or price, candles or line, 1m / 5m / 15m / 1H / 4H / 1D, full screen, and it updates live from the trade stream between refreshes. A slim coin bar (logo, price, MC, change) stays pinned under the header while you scroll. Holdings in My Bags show price per token.
+- **Clean coin page.** Header, chart, Buy / Sell, then five sections — Overview · Traders · Holders · Trades · About — and only the one you tap is shown.
+- **Quick read.** A one-to-three line verdict on each coin, worst news first: brand new, top-10 concentration, holders growing or shrinking, sellers outweighing buyers.
+- **Possibly linked wallets → really linked?** coinfyi flags groups of 3+ wallets that buy the same size within 2 seconds of each other, with what they put in, took out, still hold, and whether they're buying, holding or selling now. One tap on **Check if they're really linked** traces who sent each wallet its first SOL; wallets with the same (non-exchange) funder are grouped and color-coded. Funders are saved for good, so each wallet is traced once.
+- **About tab.** The coin's own description and links (website, X, Telegram, Discord), plus mint and freeze authority, creator holdings, bonding-curve status, GeckoTerminal score and categories, from Coingecko token info.
+- **Wallet names.** Wherever a wallet appears it shows a name when one is known — our hand-checked trader list, Coingecko trader labels, or the wallet's pump.fun username (best-effort, saved once found) — otherwise the short address.
 - **Trending ticker.** A slim row under the header with the top 10 trending Solana coins over 24h (price and 24h change). Tap one to open it. SOL and stablecoins are skipped.
 - **Net flow.** Dollars bought minus sold over 5 minutes, 1 hour, 6 hours, and 24 hours, with a buy/sell share bar, unique wallets in vs out, and the price change over the same window.
 - **Money-vs-price warning.** If buyers are up net but price is down, or sellers are out net but price is up, the UI says so in plain language (for example: lots of small sells soaking up a few big buys). Shown when the 1h or 6h window has at least 10 trades and the disagreement is more than 1%.
 - **KOL and whale tags.** A hand-verified list of known traders (checked against each wallet’s public Pump.fun profile) is labeled on the tape. Helius tags top holders (share of supply), brand-new or barely used wallets, and repeat buyers.
-- **Top traders and holders.** *All time*: Coingecko’s top traders for the coin — total profit, average buy, and whether each is still holding or sold out. *Today*: wallets ranked by 24h profit only if they both bought and sold in the window, with leftover tokens marked to the latest price coinfyi saw. Biggest single trades are listed separately. Top traders, buyers, sellers, big trades, and the live tape sit in tabs so the page stays short.
+- **Top traders and holders.** *All time*: Coingecko’s top traders for the coin — total profit, average buy, and whether each is still holding or sold out. *Today*: wallets ranked by 24h profit only if they both bought and sold in the window, with leftover tokens marked to the latest price coinfyi saw. Buyers and sellers sit in the same section; live and biggest trades share the Trades section. **Holders**: the top 10 are read live from the chain every 20 seconds (so they match Solscan and pump.fun's "All" tab), with holder count and its trend from Coingecko.
 - **Token age.** When the token’s oldest pool was created, shown on the coin view (with a caution if it’s under a day old).
 - **My Bags.** Paste a Solana wallet. Holdings come from Helius. SOL, wrapped SOL, USDC, and USDT are shown as cash. Other tokens are priced and sized against their main pool. The summary contrasts the on-paper total with the value sitting in thin pools (“Exit trap” / “Sell in pieces” / “Easy exit”).
 - **Exit estimate.** For each bag: estimated price impact of selling the whole bag, and how much USD you could sell before a 5% hit, from a constant-product approximation of the main pool’s USD reserve. These are estimates from pool depth, not a quote. The UI says so.
 - **Risk flags.** On an expanded bag: GeckoTerminal score, holder count, top-10 holder share, honeypot flag, mint and freeze authority, dev holdings, and 7-day liquidity added vs pulled on the main pool (PumpSwap and Meteora DAMM v2 pools only). Flags are labeled bad / warn / ok.
 - **Jupiter swaps.** Buy or Sell opens Jupiter’s swap plugin as a modal (falls back to jup.ag if the plugin hasn’t loaded). The user connects a Solana wallet and signs the transaction in the plugin. An optional referral fee is disclosed under the buttons when configured.
-- **Wallet track records.** Click a wallet on the tape to see wins/losses, early buys (first hour of a coin), typical hold time, and a coin-by-coin result, built only from trades coinfyi has saved. The UI states this is not the wallet’s full history.
+- **Wallet track records.** Click a wallet anywhere to see total profit, coins won, early buys (first hour of a coin), typical hold time, and a coin-by-coin result. Coins are tappable and open on the Watch screen. Where Coingecko's full trader list has the wallet, its complete numbers are used (marked “✓ full history”); otherwise it's built from trades coinfyi has saved, and the UI says so. **Watch** a wallet and its swaps on any coin are collected every 15 minutes.
 - **Installable.** A lightweight PWA so you can add coinfyi to your home screen.
 
 **Data window:** the live tape covers the last 24 hours (or fewer, if the token is so active that 12 pages of 300 trades don’t reach 24h — the UI shows “full 24h” or “last Xh”). A Neon database stores every trade coinfyi sees, and a 15-minute cron also collects trades on trending Solana coins, so wallet records can grow beyond a single session. That history starts from 3 Dec 2026 and is still being built.
@@ -101,7 +107,7 @@ Copy `.env.example` to `.env.local` for local development. On Vercel, set the sa
 | Name | Required | Where it is read | Purpose |
 | --- | --- | --- | --- |
 | `COINGECKO_API_KEY` | Yes | Server (`api/_lib/cg.ts`) | Coingecko Pro API key, sent as `x-cg-pro-api-key`. Used for every onchain call. |
-| `HELIUS_API_KEY` | Yes | Server (`api/bags.ts`, `api/tags.ts`) | Helius mainnet RPC key, used to read wallet holdings, top holders, and wallet age. |
+| `HELIUS_API_KEY` | Yes | Server (`api/bags.ts`, `api/tags.ts`, `api/holders.ts`, `api/_lib/funders.ts`, `api/_lib/walletSwaps.ts`) | Helius mainnet RPC key: wallet holdings, live top holders, wallet age, wallet funders, and watched-wallet swaps. |
 | `DATABASE_URL` | No | Server (`api/_lib/db.ts`) | Neon Postgres connection string. If unset, trade saving and track records are skipped and the rest of the app works as before. |
 | `CRON_SECRET` | No | Server (`api/cron/collect.ts`) | If set, the collector requires `Authorization: Bearer $CRON_SECRET`. |
 | `VITE_JUP_REFERRAL` | No | Client (`src/swap.ts`) | Jupiter referral account. If unset, swaps have no coinfyi fee. |
@@ -124,8 +130,11 @@ The key stays on the server (`COINGECKO_API_KEY`). The browser talks only to coi
 | `GET /pools/{pool}/trades?token={mint}&per_page=300` (`cursor` for paging) | `api/_lib/trades.ts` (`fetchTrades`), used by `api/flow.ts` and `api/cron/collect.ts` | The live tape and net-flow windows. Each trade’s side, USD volume, wallet (`tx_from_address`), signature, timestamp, and token USD price. First load pages up to 12 × 300 trades or 24 hours; live refresh asks only for trades newer than the latest one already shown. |
 | `GET /tokens/{mint}/top_traders?traders=10&sort=realized_pnl_usd_desc&include_address_label=true` | `api/insights.ts` | Top traders → **All time**. Profit since each wallet first traded the coin (realized + unrealized), average buy price, buys/sells, and whether the wallet is still holding or sold out. |
 | `GET /tokens/{mint}/top_traders?traders=max` | `api/history.ts` | Wallet track record. For each of a wallet’s recent coins, finds the wallet on the coin’s full trader list and uses Coingecko’s complete buy/sell totals and profit (marked “✓ full history”) instead of only the trades coinfyi saved. Cached 10 minutes per coin. |
-| `GET /tokens/{mint}/top_holders` | `api/insights.ts` | **Holders** tab. Top 10 holders with % of supply and USD value, and the combined top-10 share (flagged when it’s 50% or more). |
-| `GET /tokens/{mint}/holders_chart?days=7` | `api/insights.ts` | **Holders** tab. Holder count today, 7-day change (growing vs bleeding), and a sparkline. |
+| `GET /pools/{pool}/ohlcv/{minute|hour|day}?aggregate=…&token={mint}&currency=usd&limit=300` | `api/chart.ts` | The coin chart. Candles for 1m / 5m / 15m / 1H / 4H / 1D, priced for this coin even when it's the pool's quote token; multiplied by supply for the market-cap view. |
+| `GET /tokens/{mint}/info` | `api/about.ts` | **About** tab and the description under the coin header; also tells the Watch box a pasted address is a wallet (no token found). |
+| `GET /tokens/{mint}/top_holders` | `api/insights.ts`, `api/holders.ts` | **Holders** section: names/labels for top holders, and the fallback top-10 list if the live chain read fails. |
+| `GET /tokens/{mint}/holders_chart?days=7` | `api/insights.ts` | **Holders** section and Quick read. Holder count, change over 7 days (or since launch for younger coins), and a sparkline. |
+| `wss://stream.coingecko.com/v1` — `OnchainSimpleTokenPrice` channel (`set_tokens`) | `api/stream.ts` | Live prices on the trending ticker and My Bags, over the same server-side relay. |
 | `GET /tokens/{mint}/info` | `api/check.ts` | Risk flags on an expanded bag: GeckoTerminal score and details, honeypot, mint/freeze authority, holder count, top-10 distribution, developer holding percentage, and verified status. |
 | `GET /pools/{pool}/liquidity_events?per_page=50` | `api/check.ts` | Liquidity added vs removed on the main pool over the last 7 days, plus the three largest removes. CoinGecko supports this for PumpSwap and Meteora DAMM v2 pools; other pool types return 400 and the UI hides the 7-day row (`supported: false`). |
 | `GET /trending_pools?include=base_token&page=1` | `api/cron/collect.ts` | Background collector (every 15 minutes). Picks up to 10 trending Solana coins (skips SOL and stables) and saves new main-pool trades so wallet track records cover more than the coins a visitor happens to open. |
@@ -136,7 +145,7 @@ Derived features that still rest on this data:
 - **Exit estimates** use the top pool’s `reserve_in_usd` (or the token’s `total_reserve_in_usd`) with a constant-product approximation: about half the reserve sits on the side you sell into; selling `V` into depth `D` moves price by roughly `V / (D + V)`.
 - **Wallet track records** are computed from trades originally fetched from the pool-trades endpoint and saved to Postgres, including token age at the time of the trade.
 
-The price chart is GeckoTerminal’s embedded chart for the token’s main pool.
+The chart is drawn with TradingView Lightweight Charts (open source) from the OHLCV endpoint above.
 
 Other APIs (Helius, Jupiter) are supplementary. They do not replace Coingecko for prices, trades, pools, or token info.
 
@@ -147,6 +156,9 @@ Other APIs (Helius, Jupiter) are supplementary. They do not replace Coingecko fo
   - `getAssetsByOwner` — fungible tokens and native SOL in a pasted wallet (My Bags).
   - `getTokenLargestAccounts`, `getTokenSupply`, and `getMultipleAccounts` — top 20 holders and their share of supply, used to tag whales on the tape.
   - `getSignaturesForAddress` — up to 1,000 recent signatures, used to tag a wallet as new (first transaction visible and less than 3 days old) or barely used (under 25 signatures).
+  - `getTokenLargestAccounts` + `getTokenSupply` + `getMultipleAccounts` (again, `api/holders.ts`) — the live top-10 holders list.
+  - Wallet funding source (`api/funders.ts`): Helius Wallet API `GET /v1/wallet/{wallet}/funded-by` where the plan allows it, otherwise the wallet's first transaction via `getSignaturesForAddress` + `getTransaction`, reading which address sent it SOL.
+  - Parsed transaction history (`/v1/parsed-events/transaction-history`) — swaps for wallets people choose to watch.
 - **Wallet connect and signed swaps.** Buy / Sell opens the [Jupiter Plugin](https://plugin.jup.ag/plugin-v1.js). The user connects a Solana wallet in that modal and signs a swap transaction. If the plugin is not loaded, the button opens `https://jup.ag/swap/...` instead. No swap is submitted without the user signing.
 - **Explorer links.** Token, wallet, and transaction links go to Solscan (`solscan.io/token`, `/account`, `/tx`).
 
@@ -192,6 +204,8 @@ Short timeline (America/New_York):
 - **3 Dec, evening** — Wallet track records: 15-minute trending-coin collector, record page, and badges on the tape.
 - **4 Dec** — Token price everywhere; top-10 trending ticker; clearer wallet tags; GeckoTerminal chart; tabbed coin view; live trade streaming over Coingecko’s WebSocket.
 - **5 Dec** — Polish pass; 1h / 6h / 24h trending switch; full coin names; all-time top traders, top holders, and holder-count trend from Coingecko.
+- **6 Dec** — Full wallet history from Coingecko's complete trader lists; wallet names; watch any wallet (its swaps on every coin get collected); Vercel Analytics; bigger chart with full screen.
+- **7 Dec** — Quick read and possibly-linked-wallets detector; OpenAEO audit and a crawlable homepage, FAQ, `/can-i-sell/` page, sitemap and `llms.txt`; own chart on Coingecko OHLCV (market cap / price, candles / line); About tab; five-section coin page; one box for coins or wallets; live on-chain top holders; pump.fun usernames; **Check if they're really linked** (wallet funders); tappable coins on wallet pages.
 
 ## Roadmap
 
@@ -201,7 +215,7 @@ Short timeline (America/New_York):
 
 ## Stack
 
-Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel. Data: Coingecko onchain API (REST + WebSocket) and Helius. Optional Neon Postgres for trade history. Swaps via the Jupiter Plugin.
+Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel. Data: Coingecko onchain API (REST + WebSocket) and Helius. Charts: TradingView Lightweight Charts. Optional Neon Postgres for trade history, wallet names and wallet funders. Swaps via the Jupiter Plugin.
 
 ## License
 
