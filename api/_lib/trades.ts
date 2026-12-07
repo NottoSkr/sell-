@@ -26,7 +26,11 @@ export async function topPool(mint: string) {
   const supply = num(a.normalized_total_supply) ?? (fdv != null && price ? fdv / price : null);
   // CoinGecko's own buy/sell totals for the main pool, per window — complete even for coins too busy for us
   // to page through every trade. Numbers are for the pool's base token, so flip them when our coin is the quote.
-  const pa = top?.attributes ?? {};
+  let pa = top?.attributes ?? {};
+  // the token endpoint's included pool can leave out buy/sell volume; the pool endpoint always has it
+  if (id && pa.buy_volume_usd == null && pa.net_buy_volume_usd == null) {
+    pa = (await cg(`/pools/${poolAddr(id)}`).catch(() => null) as any)?.data?.attributes ?? pa;
+  }
   const windows: Record<string, { buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null } | null> = {};
   for (const k of ["m5", "h1", "h6", "h24"]) {
     const vol = num(pa.volume_usd?.[k]), tx = pa.transactions?.[k];
