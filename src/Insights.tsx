@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { openWallet } from "./WalletRecord";
 import WName from "./WName";
+import { fmtTokens } from "./tokens";
 import { nameOf } from "./names";
 
 // CoinGecko-powered panels for the coin view: all-time top traders, and holders.
@@ -64,7 +65,7 @@ export function AllTimeTraders({ data, failed, priceNow }: { data: Insights | nu
                 <WalletBtn w={t.w} label={t.label} />
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   {still
-                    ? <span className="rounded-full bg-emerald-400/10 px-1.5 py-0.5 font-semibold text-emerald-300">still holding {money(holding!)}</span>
+                    ? <span className="rounded-full bg-emerald-400/10 px-1.5 py-0.5 font-semibold text-emerald-300">still holding {t.balance != null ? `${fmtTokens(t.balance)} · ` : ""}{money(holding!)}</span>
                     : <span className="rounded-full bg-red-400/10 px-1.5 py-0.5 font-semibold text-red-300">sold out</span>}
                   {t.avgBuy != null && <span className="text-zinc-500">avg buy {price(t.avgBuy)}</span>}
                 </div>
@@ -111,7 +112,7 @@ export function Holders({ data, failed, mint, pool, priceNow }: { data: Insights
   if (!data && !live) return <Loading />;
   const c = data?.holdersChart ?? null;
   const h = live
-    ? { top10Pct: live.top10Pct, rows: live.rows.map((r) => ({ rank: r.rank, w: r.w, label: r.label, pct: r.pct, value: r.value ?? (r.amount != null && priceNow != null ? r.amount * priceNow : null) })) }
+    ? { top10Pct: live.top10Pct, rows: live.rows.map((r) => ({ rank: r.rank, w: r.w, label: r.label, pct: r.pct, amount: r.amount, value: r.value ?? (r.amount != null && priceNow != null ? r.amount * priceNow : null) })) }
     : data?.holders ?? null;
   // holders chart covers up to 7 days; for a younger coin it's "since launch"
   const span = c ? c.series[c.series.length - 1][0] - c.series[0][0] : 0;
@@ -149,7 +150,7 @@ export function Holders({ data, failed, mint, pool, priceNow }: { data: Insights
           </div>
           <div className="shrink-0 text-right">
             <div className="num font-semibold">{r.pct.toFixed(2)}%</div>
-            {r.value != null && <div className="num text-[10px] text-zinc-500">{money(r.value)}</div>}
+            <div className="num text-[10px] text-zinc-500">{"amount" in r && r.amount != null ? `${fmtTokens(r.amount as number)} · ` : ""}{r.value != null ? money(r.value) : ""}</div>
           </div>
         </div>
       ))}

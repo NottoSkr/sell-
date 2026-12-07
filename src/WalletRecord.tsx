@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
+import { fmtTokens } from "./tokens";
 import { nameOf } from "./names";
 import { toggleWatch, useWatched } from "./watchlist";
 
 // A wallet's track record, built from the trades coinfyi has saved.
 type Coin = {
   mint: string; symbol: string | null; image: string | null; bought: number; sold: number; pnl: number;
-  holdingUsd: number; matchedSold?: number; earlierSold?: number; full?: boolean; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
+  holdingUsd: number; held?: number; heldUsd?: number | null; matchedSold?: number; earlierSold?: number; full?: boolean; buys: number; sells: number; holdMin: number | null; early: boolean; lastAt: string;
 };
 type Rec = {
   coins: number; wins: number; losses: number; pnl: number; earlyBuys: number; medianHoldMin: number | null;
@@ -174,7 +175,10 @@ export default function WalletRecord() {
                   {c.image ? <img src={c.image} alt="" className="h-8 w-8 shrink-0 rounded-full" /> : <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
                   <div className="min-w-0">
                     <div className="truncate font-semibold">{c.symbol ?? short(c.mint)} {c.early && <span className="text-[11px] text-amber-300">⚡ early</span>} {c.full && <span className="text-[10px] font-medium text-emerald-300/90">✓ full history</span>}</div>
-                    <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.matchedSold ?? c.sold).replace("+", "")}{c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
+                    <div className="num text-[11px] text-zinc-500">in {usd(c.bought).replace("+", "")} · out {usd(c.matchedSold ?? c.sold).replace("+", "")}{c.held == null && c.holdingUsd >= 1 ? ` · holds ${usd(c.holdingUsd).replace("+", "")}` : ""}</div>
+                    {c.held != null && (c.held > 0
+                      ? <div className="num text-[11px] font-semibold text-emerald-300/90">holds {fmtTokens(c.held)} {c.symbol ?? "tokens"}{c.heldUsd != null ? ` (${usd(c.heldUsd).replace("+", "")})` : ""}</div>
+                      : <div className="text-[11px] font-semibold text-zinc-400">holds none now</div>)}
                     {(c.earlierSold ?? 0) >= 1 && <div className="text-[10px] text-amber-300/80">+ sold {usd(c.earlierSold!).replace("+", "")} from buys before coinfyi was watching (not counted)</div>}
                   </div>
                 </div>

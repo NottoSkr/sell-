@@ -14,7 +14,7 @@ const CASH: Record<string, string> = {
 
 type Held = { mint: string; amount: number; symbol?: string };
 
-async function holdings(wallet: string): Promise<{ tokens: Held[]; cash: Held[]; nativeSol: number }> {
+export async function holdings(wallet: string): Promise<{ tokens: Held[]; cash: Held[]; nativeSol: number }> {
   const key = process.env.HELIUS_API_KEY;
   if (!key) throw new Error("HELIUS_API_KEY is not set");
   const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
