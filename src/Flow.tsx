@@ -195,6 +195,14 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const insights = useInsights(mint);
   const about = useAbout(mint).d;
   const tabsRef = useRef<HTMLDivElement>(null);
+  // coin bar that sticks under the app header once the coin's own header scrolls away
+  const headRef = useRef<HTMLDivElement>(null);
+  const [pinned, setPinned] = useState(false);
+  useEffect(() => {
+    const el = headRef.current; if (!el) return;
+    const io = new IntersectionObserver(([e]) => setPinned(!e.isIntersecting && e.boundingClientRect.top < 120), { rootMargin: "-120px 0px 0px 0px" });
+    io.observe(el); return () => io.disconnect();
+  }, [meta != null]);
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
@@ -282,7 +290,19 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
 
   return (
     <section className="space-y-4 rounded-2xl bg-zinc-900/70 p-4 text-sm ring-1 ring-white/[0.07]">
-      <div className="space-y-1.5">
+      <div className="sticky z-30 -mx-4 h-0" style={{ top: "var(--hdr, 0px)" }}>
+        <button onClick={() => headRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })} aria-hidden={!pinned} tabIndex={pinned ? 0 : -1}
+          className={`flex w-full items-center gap-2 border-b border-white/[0.06] bg-[#0b0d10]/90 px-4 py-2 text-left backdrop-blur-xl transition duration-200 ${pinned ? "opacity-100" : "pointer-events-none -translate-y-2 opacity-0"}`}>
+          {meta.image
+            ? <img src={meta.image} alt="" className="h-6 w-6 shrink-0 rounded-full" />
+            : <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[9px] font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</span>}
+          <span className="min-w-0 truncate font-display font-bold">{meta.symbol}</span>
+          {priceNow != null && <span className="num ml-auto shrink-0 font-semibold">{fmtPrice(priceNow)}</span>}
+          {meta.mcap != null && <span className="num shrink-0 text-xs text-zinc-400">MC {meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
+          {meta.change24 != null && <span className={`num shrink-0 text-xs font-semibold ${meta.change24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}%</span>}
+        </button>
+      </div>
+      <div ref={headRef} className="space-y-1.5">
         <div className="flex items-center gap-2.5">
           {meta.image
             ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
