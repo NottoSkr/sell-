@@ -45,7 +45,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // names CoinGecko already knows (LP, exchanges, known wallets)
     const cgList: any = await cg(`/tokens/${mint}/top_holders`).catch(() => null);
     const labels = new Map<string, string>();
-    for (const h of cgList?.data?.attributes?.holders ?? []) if (h.label) labels.set(h.address, h.label);
+    // CoinGecko sometimes tags ordinary wallets as "LP"; only the coin's own pool gets that tag here
+    for (const h of cgList?.data?.attributes?.holders ?? []) if (h.label && !/^lp$/i.test(String(h.label).trim())) labels.set(h.address, h.label);
 
     const rows = [...byOwner.entries()]
       .sort((a, b) => b[1] - a[1]).slice(0, 10)
