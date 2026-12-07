@@ -10,7 +10,7 @@ export type { Trade } from "./_lib/trades.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const DAY = 24 * 3600 * 1000;
-const MAX_PAGES = 12; // 300 trades each
+const MAX_PAGES = 30; // 300 trades each. Most coins stop long before this (they reach 24h); only very busy coins use it all
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mint = String(req.query.mint ?? "").trim();
