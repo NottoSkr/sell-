@@ -25,17 +25,31 @@ function Fact({ k, v, tone }: { k: string; v: string; tone?: "good" | "bad" | "w
 const authority = (v: string | null) =>
   v === "no" ? { v: "Off ✓", tone: "good" as const } : v === "yes" ? { v: "On ⚠", tone: "bad" as const } : { v: "Unknown", tone: undefined };
 
-export default function About({ mint, mcap, launched }: { mint: string; mcap: number | null; launched: number | null }) {
+// one request per coin, shared by the header line and the About tab
+const pending = new Map<string, Promise<AboutData>>();
+export function useAbout(mint: string) {
   const [d, setD] = useState<AboutData | null>(cache.get(mint) ?? null);
   const [err, setErr] = useState(false);
-  const [more, setMore] = useState(false);
-  const [copied, setCopied] = useState(false);
-
   useEffect(() => {
     if (cache.has(mint)) return setD(cache.get(mint)!);
     setD(null); setErr(false);
-    fetch(`/api/about?mint=${mint}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j: AboutData) => { cache.set(mint, j); setD(j); }).catch(() => setErr(true));
+    let p = pending.get(mint);
+    if (!p) {
+      p = fetch(`/api/about?mint=${mint}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j: AboutData) => { cache.set(mint, j); return j; });
+      p.catch(() => pending.delete(mint));
+      pending.set(mint, p);
+    }
+    let live = true;
+    p.then((j) => live && setD(j)).catch(() => live && setErr(true));
+    return () => { live = false; };
   }, [mint]);
+  return { d, err };
+}
+
+export default function About({ mint, mcap, launched }: { mint: string; mcap: number | null; launched: number | null }) {
+  const { d, err } = useAbout(mint);
+  const [more, setMore] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   if (err) return <p className="py-4 text-center text-zinc-500">Couldn’t load this coin’s info right now.</p>;
   if (!d) return <div className="space-y-2 py-2">{[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-white/[0.03]" />)}</div>;
