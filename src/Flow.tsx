@@ -1,5 +1,5 @@
 import Chart from "./Chart";
-import About from "./About";
+import About, { useAbout } from "./About";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
@@ -192,6 +192,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [bigChart, setBigChart] = useState(false);
   const [span, setSpan] = useState<"all" | "today">("all");
   const insights = useInsights(mint);
+  const about = useAbout(mint).d;
+  const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
@@ -308,6 +310,13 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
 
+      {about?.description && (
+        <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+          className="-mt-2 block w-full text-left text-[13px] leading-snug text-zinc-400">
+          <span className="line-clamp-2">{about.description}</span>
+          <span className="font-semibold text-emerald-300">About this coin ›</span>
+        </button>
+      )}
       {quick.lines.length > 0 && (
         <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
           quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
@@ -346,7 +355,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         );
       })()}
       {meta.pool && (
-        <Chart pool={meta.pool} mint={mint} supply={meta.supply ?? null} big={bigChart} onBig={setBigChart}
+        <Chart pool={meta.pool} mint={mint} symbol={meta.symbol} image={meta.image} supply={meta.supply ?? null} big={bigChart} onBig={setBigChart}
           tick={trades[0]?.p ? { t: trades[0].t, p: trades[0].p, usd: trades[0].usd } : null} />
       )}
 
@@ -383,7 +392,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
       {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
-      <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
+      <div ref={tabsRef} className="no-scrollbar -mx-1 flex scroll-mt-20 gap-1 overflow-x-auto px-1 text-xs font-semibold">
         {([["traders", "Top traders"], ["holders", "Holders"], ["about", "About"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
             className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>

@@ -27,8 +27,8 @@ const fmtPx = (v: number) => {
   return `$${v.toFixed(digits)}`;
 };
 
-export default function Chart({ pool, mint, supply, tick, big, onBig }: {
-  pool: string; mint: string; supply: number | null; tick: Tick | null; big: boolean; onBig: (v: boolean) => void;
+export default function Chart({ pool, mint, symbol, image, supply, tick, big, onBig }: {
+  pool: string; mint: string; symbol: string; image: string | null; supply: number | null; tick: Tick | null; big: boolean; onBig: (v: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -41,6 +41,8 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
   const [style, setStyle] = useState<"candles" | "line">(() => (store.get("cf-style") === "line" ? "line" : "candles"));
   const [unit, setUnit] = useState<"mcap" | "price">(() => (store.get("cf-unit") === "price" ? "price" : "mcap"));
   const [state, setState] = useState<"loading" | "ok" | "empty" | "error">("loading");
+  const [hover, setHover] = useState<Raw | null>(null); // candle under the finger, else the latest
+  const [, bump] = useState(0); // re-render the legend when the latest candle changes
   const useMcap = unit === "mcap" && !!supply;
   const k = useMcap ? supply! : 1;
   const sec = TFS.find(([x]) => x === tf)![1];
@@ -64,6 +66,10 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
     line.current = c.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineStyle: LineStyle.Dotted, visible: false });
     vol.current = c.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     c.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    c.subscribeCrosshairMove((p) => {
+      const t = p.time as number | undefined;
+      setHover(t == null ? null : raw.current.find((r) => r[0] === t) ?? null);
+    });
     chart.current = c;
     return () => { c.remove(); chart.current = null; };
   }, []);
@@ -95,6 +101,7 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
           raw.current = (j.candles ?? []) as Raw[];
           if (!raw.current.length) return setState(first ? "empty" : "ok");
           draw();
+          bump((n) => n + 1);
           if (first) chart.current?.timeScale().fitContent();
           setState("ok");
         })
@@ -126,6 +133,7 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
     candle.current?.update({ time, open: bar[1] * k, high: bar[2] * k, low: bar[3] * k, close: bar[4] * k });
     line.current?.update({ time, value: bar[4] * k });
     vol.current?.update({ time, value: bar[5], color: bar[4] >= bar[1] ? "rgba(52,211,153,0.35)" : "rgba(248,113,113,0.35)" });
+    bump((n) => n + 1);
   }, [tick]);
 
   const pick = <T extends string,>(key: string, set: (v: T) => void) => (v: T) => { store.set(key, v); set(v); };
@@ -141,6 +149,29 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
       )}
       <div className={`relative overflow-hidden rounded-xl ring-1 ring-white/[0.06] ${big ? "min-h-0 flex-1" : "h-[52vh] min-h-[340px] max-h-[520px]"}`}>
         <div ref={box} className="h-full w-full" />
+        {(() => {
+          const r = hover ?? raw.current[raw.current.length - 1];
+          const fmt = (v: number) => (useMcap ? fmtMcap(v * k) : fmtPx(v));
+          const ch = r && r[1] ? (r[4] - r[1]) / r[1] : null;
+          return (
+            <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[75%] rounded-lg bg-[#0b0d10]/70 px-2 py-1 backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                {image
+                  ? <img src={image} alt="" className="h-5 w-5 shrink-0 rounded-full" />
+                  : <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[8px] font-bold text-zinc-400">{symbol.slice(0, 3)}</span>}
+                <span className="truncate">{symbol}</span>
+                <span className="text-zinc-500">· {tf === "1h" || tf === "4h" || tf === "1d" ? tf.toUpperCase() : tf} · {useMcap ? "MCap" : "Price"}</span>
+              </div>
+              {r && (
+                <div className="num mt-0.5 flex items-baseline gap-1.5 text-xs">
+                  <span className="font-semibold text-zinc-100">{fmt(r[4])}</span>
+                  {ch != null && <span className={ch >= 0 ? "text-emerald-400" : "text-red-400"}>{ch >= 0 ? "+" : ""}{(ch * 100).toFixed(2)}%</span>}
+                  {hover && <span className="text-zinc-500">H {fmt(r[2])} L {fmt(r[3])}</span>}
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {state !== "ok" && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-zinc-500">
             {state === "loading" ? "Loading chart…" : state === "empty" ? "No candles yet for this timeframe." : "Chart didn’t load. Try another timeframe."}
@@ -170,7 +201,7 @@ export default function Chart({ pool, mint, supply, tick, big, onBig }: {
             ))}
           </div>
         )}
-        {!big && <button onClick={() => onBig(true)} className={`${pill(false)} ml-auto`} aria-label="Full-screen chart">⤢</button>}
+        {!big && <button onClick={() => onBig(true)} className={`${pill(false)} ml-auto`} aria-label="Full-screen chart"><span className="text-sm">⤢</span> Full</button>}
       </div>
     </div>
   );
