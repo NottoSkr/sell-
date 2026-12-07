@@ -19,7 +19,12 @@ export async function topPool(mint: string) {
   // is this coin the pool's base token? (live stream sides/prices are relative to the base)
   const baseId: string | undefined = top?.relationships?.base_token?.data?.id;
   const base = baseId ? baseId === `solana_${mint}` : true;
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price: num(a.price_usd), image, launched, change24, base };
+  // market cap: CoinGecko's figure when it has one, else fully diluted value (same thing for most memecoins).
+  // supply lets the chart show market cap instead of price.
+  const price = num(a.price_usd), fdv = num(a.fdv_usd);
+  const mcap = num(a.market_cap_usd) ?? fdv;
+  const supply = num(a.normalized_total_supply) ?? (fdv != null && price ? fdv / price : null);
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price, image, launched, change24, base, mcap, supply };
 }
 
 function toTrade(d: any, mint: string): Trade | null {
