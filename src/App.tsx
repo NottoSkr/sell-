@@ -267,11 +267,23 @@ export default function App() {
   const [tokenErr, setTokenErr] = useState("");
   function watchToken(t: string) {
     const m = t.trim();
-    if (!m && tab === "watch" && !watch) { setTokenErr("Paste a token address, or tap BONK or WIF below to try it."); return; }
-    if (m && !isAddress(m)) { setTokenErr("That doesn’t look like a Solana token address. Paste the mint address (32–44 letters and numbers)."); return; }
+    if (!m && tab === "watch" && !watch) { setTokenErr("Paste a coin or wallet address, or tap BONK or WIF below to try it."); return; }
+    if (m && !isAddress(m)) { setTokenErr("That doesn’t look like a Solana address. Paste a coin or wallet address (32–44 letters and numbers)."); return; }
     setTokenErr("");
     setToken(m); setWatch(m); setTab("watch");
     history.replaceState(null, "", m ? `?token=${m}` : location.pathname);
+  }
+  // Watch box takes a coin OR a wallet: CoinGecko knows every traded coin, so "no such token" means it's a wallet.
+  const [looking, setLooking] = useState(false);
+  async function lookUp(t: string) {
+    const m = t.trim();
+    if (!m || !isAddress(m)) return watchToken(m);
+    setLooking(true); setTokenErr("");
+    try {
+      const r = await fetch(`/api/about?mint=${encodeURIComponent(m)}`);
+      if (r.status === 404) { setToken(""); openWallet(m); return; }
+    } catch { /* fall through and try it as a coin */ } finally { setLooking(false); }
+    watchToken(m);
   }
   function remember(m: FlowMeta) {
     setRecent((old) => {
@@ -374,11 +386,11 @@ export default function App() {
         {tab === "watch" && (
           <>
             <h1 className="font-display text-[34px] font-bold leading-tight tracking-tight">Who’s really moving this coin?</h1>
-            <p className="mt-2 text-zinc-400">Every buy and sell, the wallets behind them, and whether the price agrees.</p>
-            <form onSubmit={(e) => { e.preventDefault(); watchToken(token); }} className="mt-5 flex gap-2">
-              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste a token address"
+            <p className="mt-2 text-zinc-400">Paste a coin to see every buy and sell and the wallets behind them. Paste a wallet to see its track record.</p>
+            <form onSubmit={(e) => { e.preventDefault(); lookUp(token); }} className="mt-5 flex gap-2">
+              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste a coin or wallet address"
                 className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-emerald-400/60" />
-              <button className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300">Watch</button>
+              <button disabled={looking} className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-50">{looking ? "…" : "Go"}</button>
             </form>
             {tokenErr && <p className="mt-3 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{tokenErr}</p>}
             {!watch && (

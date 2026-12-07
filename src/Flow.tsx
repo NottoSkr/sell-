@@ -188,9 +188,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
-  const [view, setView] = useState<"traders" | "holders" | "about" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [view, setView] = useState<"overview" | "traders" | "holders" | "trades" | "about">("overview");
+  const [feed, setFeed] = useState<"live" | "big">("live");
   const [bigChart, setBigChart] = useState(false);
-  const [span, setSpan] = useState<"all" | "today">("all");
+  const [span, setSpan] = useState<"all" | "today" | "buyers" | "sellers">("all");
   const insights = useInsights(mint);
   const about = useAbout(mint).d;
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -265,7 +266,12 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     return null;
   }, [stats]);
 
-  if (err) return <div className="rounded-2xl bg-red-400/10 p-4 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</div>;
+  if (err) return (
+    <div className="space-y-3 rounded-2xl bg-red-400/10 p-4 text-red-300 ring-1 ring-inset ring-red-400/30">
+      <p>{err}</p>
+      <button onClick={() => openWallet(mint)} className="rounded-full bg-white/[0.06] px-3 py-1.5 text-sm font-semibold text-zinc-100 ring-1 ring-inset ring-white/15 active:bg-white/10">Is this a wallet? Open it ›</button>
+    </div>
+  );
   if (!meta) return (
     <div className="space-y-3 rounded-2xl bg-zinc-900/70 p-4 ring-1 ring-white/[0.07]">
       <div className="text-sm text-zinc-400">Pulling every trade from the last 24h…</div>
@@ -276,84 +282,49 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
 
   return (
     <section className="space-y-4 rounded-2xl bg-zinc-900/70 p-4 text-sm ring-1 ring-white/[0.07]">
-      <div className="flex items-center gap-2">
-        {meta.image
-          ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
-          : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-1.5 font-display text-xl font-bold"><span className="min-w-0 truncate">{meta.symbol}</span><span className="shrink-0 text-zinc-400">money flow</span></div>
-          {meta.name && meta.name !== meta.symbol && <div className="truncate text-xs text-zinc-500">{meta.name}</div>}
-          {priceNow != null && (
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <span className="num font-display text-2xl font-bold">{fmtPrice(priceNow)}</span>
-              {meta.change24 != null && (
-                <span className={`num whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
-                  {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
-                </span>
-              )}
-              {meta.mcap != null && <span className="num whitespace-nowrap text-xs font-semibold text-zinc-400">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
-            </div>
-          )}
-          {meta.launched && (
-            <div className={`text-xs font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
-              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""}
-            </div>
-          )}
-          <div className="text-xs text-zinc-500">
-            {trades.length.toLocaleString()} trades · {meta.complete ? "full 24h" : `last ${meta.coveredHours.toFixed(1)}h`} ·{" "}
-            <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2.5">
+          {meta.image
+            ? <img src={meta.image} alt="" className="h-10 w-10 shrink-0 rounded-full" />
+            : <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</div>}
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-display text-xl font-bold leading-tight">{meta.symbol}</div>
+            {meta.name && meta.name !== meta.symbol && <div className="truncate text-xs text-zinc-500">{meta.name}</div>}
           </div>
+          <button onClick={() => setLive(!live)} className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
+            <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? (streaming ? "Live" : "Live · 10s") : "Paused"}
+          </button>
+          {onClose && <button onClick={onClose} aria-label="Close coin" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.04] text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">✕</button>}
         </div>
-        <button onClick={() => setLive(!live)} className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
-          <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? (streaming ? "Live" : "Live · 10s") : "Paused"}
-        </button>
-        {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
+        {priceNow != null && (
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="num font-display text-[28px] font-bold leading-none">{fmtPrice(priceNow)}</span>
+            {meta.change24 != null && (
+              <span className={`num whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
+                {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
+              </span>
+            )}
+            {meta.mcap != null && <span className="num whitespace-nowrap text-xs font-semibold text-zinc-400">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
+          </div>
+        )}
+        <div className="text-xs text-zinc-500">
+          {meta.launched && (
+            <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
+              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
+            </span>
+          )}
+          {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in ${meta.coveredHours.toFixed(1)}h`} ·{" "}
+          <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
+        </div>
       </div>
 
       {about?.description && (
         <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-          className="-mt-2 block w-full text-left text-[13px] leading-snug text-zinc-400">
+          className="-mt-1 block w-full text-left text-[13px] leading-snug text-zinc-400">
           <span className="line-clamp-2">{about.description}</span>
           <span className="font-semibold text-emerald-300">About this coin ›</span>
         </button>
       )}
-      {quick.lines.length > 0 && (
-        <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
-          quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
-          : quick.tone === "good" ? "bg-emerald-400/10 ring-emerald-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            {quick.tone === "bad" ? "🔴" : quick.tone === "warn" ? "🟡" : quick.tone === "good" ? "🟢" : "⚪"} Quick read
-          </div>
-          {quick.lines.map((l) => <p key={l} className="text-[15px] leading-snug text-zinc-100">{l}</p>)}
-        </div>
-      )}
-      {linked && (() => {
-        const t = linkedText(linked);
-        const hot = linked.status === "selling";
-        return (
-          <div className={`rounded-xl p-3.5 ring-1 ring-inset ${hot ? "bg-red-400/10 ring-red-400/30" : "bg-white/[0.03] ring-white/[0.08]"}`}>
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🔗 Possibly linked wallets</div>
-            <p className="text-sm text-zinc-100">{t.head}</p>
-            <p className="num mt-1 text-xs text-zinc-400">{t.money}</p>
-            <p className={`mt-1 text-sm font-semibold ${hot ? "text-red-300" : linked.status === "buying" ? "text-amber-200" : "text-zinc-300"}`}>{t.now}</p>
-            <button onClick={() => setShowLinked(!showLinked)}
-              className="mt-2 rounded-full bg-white/[0.05] px-3 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-              {showLinked ? "Hide wallets ⌃" : `Show the ${linked.wallets.length} wallets ⌄`}
-            </button>
-            {showLinked && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {linked.wallets.map((w) => (
-                  <button key={w} onClick={() => openWallet(w)}
-                    className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-                    {short(w)}<span className="text-zinc-500">›</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.</p>
-          </div>
-        );
-      })()}
       {meta.pool && (
         <Chart pool={meta.pool} mint={mint} symbol={meta.symbol} image={meta.image} supply={meta.supply ?? null} big={bigChart} onBig={setBigChart}
           tick={trades[0]?.p ? { t: trades[0].t, p: trades[0].p, usd: trades[0].usd } : null} />
@@ -365,81 +336,124 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       </div>
       {SWAP_FEE_NOTE && <p className="-mt-2 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
 
-      {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
-
-      <div className="grid grid-cols-4 gap-1.5">
-        {stats.map((s) => {
-          // window reaches past the data we have (busy coin) or past the coin's whole life
-          const age = meta.launched ? Date.now() - meta.launched : Infinity;
-          const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
-          const short = s.ms > haveMs * 1.05 && s.ms <= age;
-          const young = s.ms > age;
-          return (
-            <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
-              <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
-              <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
-                <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
-              </div>
-              <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{s.buyers}</span> in · <span className="text-red-400/80">{s.sellers}</span> out</div>
-              {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
-              {short && <div className="whitespace-nowrap text-[9px] text-amber-300/80">only {meta.coveredHours < 1 ? `${Math.round(meta.coveredHours * 60)}m` : `${meta.coveredHours.toFixed(1)}h`} of data</div>}
-              {young && <div className="whitespace-nowrap text-[9px] text-zinc-500">coin's whole life</div>}
-            </div>
-          );
-        })}
-      </div>
-      <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
-      {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
-
-      <div ref={tabsRef} className="no-scrollbar -mx-1 flex scroll-mt-20 gap-1 overflow-x-auto px-1 text-xs font-semibold">
-        {([["traders", "Top traders"], ["holders", "Holders"], ["about", "About"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
+      <div ref={tabsRef} className="grid scroll-mt-20 grid-cols-5 gap-1 rounded-xl bg-white/[0.03] p-1 text-[13px] font-semibold ring-1 ring-inset ring-white/[0.06]">
+        {([["overview", "Overview"], ["traders", "Traders"], ["holders", "Holders"], ["trades", "Trades"], ["about", "About"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
-            className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>
-            {label}{k === "live" && live ? " •" : ""}
+            className={`rounded-lg py-2 transition ${view === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>
+            {label}{k === "trades" && live ? " •" : ""}
           </button>
         ))}
       </div>
 
-      {view === "traders" && (
-        <div className="flex w-fit rounded-full bg-white/[0.04] p-0.5 text-xs font-semibold ring-1 ring-inset ring-white/[0.08]">
-          {([["all", "All time"], ["today", "Today (24h)"]] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setSpan(k)} className={`rounded-full px-3 py-1 ${span === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}>{label}</button>
-          ))}
+      {view === "overview" && (
+        <div className="space-y-4">
+          {quick.lines.length > 0 && (
+            <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
+              quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
+              : quick.tone === "good" ? "bg-emerald-400/10 ring-emerald-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                {quick.tone === "bad" ? "🔴" : quick.tone === "warn" ? "🟡" : quick.tone === "good" ? "🟢" : "⚪"} Quick read
+              </div>
+              {quick.lines.map((l) => <p key={l} className="text-[15px] leading-snug text-zinc-100">{l}</p>)}
+            </div>
+          )}
+          {linked && (() => {
+            const t = linkedText(linked);
+            const hot = linked.status === "selling";
+            return (
+              <div className={`rounded-xl p-3.5 ring-1 ring-inset ${hot ? "bg-red-400/10 ring-red-400/30" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🔗 Possibly linked wallets</div>
+                <p className="text-sm text-zinc-100">{t.head}</p>
+                <p className="num mt-1 text-xs text-zinc-400">{t.money}</p>
+                <p className={`mt-1 text-sm font-semibold ${hot ? "text-red-300" : linked.status === "buying" ? "text-amber-200" : "text-zinc-300"}`}>{t.now}</p>
+                <button onClick={() => setShowLinked(!showLinked)}
+                  className="mt-2 rounded-full bg-white/[0.05] px-3 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+                  {showLinked ? "Hide wallets ⌃" : `Show the ${linked.wallets.length} wallets ⌄`}
+                </button>
+                {showLinked && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {linked.wallets.map((w) => (
+                      <button key={w} onClick={() => openWallet(w)}
+                        className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+                        {short(w)}<span className="text-zinc-500">›</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.</p>
+              </div>
+            );
+          })()}
+          {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
+
+          <div className="grid grid-cols-4 gap-1.5">
+            {stats.map((s) => {
+              // window reaches past the data we have (busy coin) or past the coin's whole life
+              const age = meta.launched ? Date.now() - meta.launched : Infinity;
+              const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
+              const short = s.ms > haveMs * 1.05 && s.ms <= age;
+              const young = s.ms > age;
+              return (
+                <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
+                  <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
+                  <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
+                    <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
+                  </div>
+                  <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{s.buyers}</span> in · <span className="text-red-400/80">{s.sellers}</span> out</div>
+                  {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
+                  {short && <div className="whitespace-nowrap text-[9px] text-amber-300/80">only {meta.coveredHours < 1 ? `${Math.round(meta.coveredHours * 60)}m` : `${meta.coveredHours.toFixed(1)}h`} of data</div>}
+                  {young && <div className="whitespace-nowrap text-[9px] text-zinc-500">coin's whole life</div>}
+                </div>
+              );
+            })}
+          </div>
+          <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
+          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
         </div>
       )}
-      {view === "traders" && span === "all" && <AllTimeTraders data={insights.data} failed={insights.failed} priceNow={priceNow} />}
-      {view === "holders" && <Holders data={insights.data} failed={insights.failed} />}
-      {view === "traders" && span === "today" && <div>
-        {winners.length === 0 && <div className="text-zinc-500">No wallet has both bought and sold at a profit yet.</div>}
-        {winners.map((r, i) => (
-          <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
-              <div className="min-w-0">
-                <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
-                <div><Tag w={r.w} /></div>
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="num font-display font-semibold text-emerald-300">+{usd(r.pnl)}</div>
-              <div className="num whitespace-nowrap text-[10px] text-zinc-500">in {usd(r.bought)} · out {usd(r.sold)}</div>
-              {r.holding >= 1 && <div className="num whitespace-nowrap text-[10px] text-zinc-500">holds {usd(r.holding)}</div>}
-            </div>
-          </div>
-        ))}
-        {losers.length > 0 && (
-          <div className="mt-2 text-[11px] text-zinc-500">
-            Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mb-1 mr-1.5 inline-flex rounded-md bg-red-400/10 px-1.5 py-0.5 font-mono text-red-300 ring-1 ring-inset ring-red-400/20 active:bg-red-400/20">{short(r.w)} {usd(r.pnl)}</button>)}
-          </div>
-        )}
-      </div>}
 
-      {view === "buyers" && <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />}
-      {view === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
-      {view === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
+      {view === "traders" && (
+        <div className="space-y-3">
+          <Seg value={span} onChange={setSpan} options={[["all", "All time"], ["today", "Today"], ["buyers", "Buyers"], ["sellers", "Sellers"]]} />
+          {span === "all" && <AllTimeTraders data={insights.data} failed={insights.failed} priceNow={priceNow} />}
+          {span === "today" && <div>
+            {winners.length === 0 && <div className="text-zinc-500">No wallet has both bought and sold at a profit yet.</div>}
+            {winners.map((r, i) => (
+              <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
+                  <div className="min-w-0">
+                    <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
+                    <div><Tag w={r.w} /></div>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="num font-display font-semibold text-emerald-300">+{usd(r.pnl)}</div>
+                  <div className="num whitespace-nowrap text-[10px] text-zinc-500">in {usd(r.bought)} · out {usd(r.sold)}</div>
+                  {r.holding >= 1 && <div className="num whitespace-nowrap text-[10px] text-zinc-500">holds {usd(r.holding)}</div>}
+                </div>
+              </div>
+            ))}
+            {losers.length > 0 && (
+              <div className="mt-2 text-[11px] text-zinc-500">
+                Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mb-1 mr-1.5 inline-flex rounded-md bg-red-400/10 px-1.5 py-0.5 font-mono text-red-300 ring-1 ring-inset ring-red-400/20 active:bg-red-400/20">{short(r.w)} {usd(r.pnl)}</button>)}
+              </div>
+            )}
+          </div>}
+          {span === "buyers" && <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />}
+          {span === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
+        </div>
+      )}
+      {view === "holders" && <Holders data={insights.data} failed={insights.failed} />}
+      {view === "trades" && (
+        <div className="space-y-3">
+          <Seg value={feed} onChange={setFeed} options={[["live", live ? "Live •" : "Latest"], ["big", "Biggest"]]} />
+          {feed === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
+          {feed === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
+        </div>
+      )}
       {view === "about" && <About mint={mint} mcap={meta.mcap ?? null} launched={meta.launched ?? null} />}
-      {view === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
 
       <p className="text-[11px] text-zinc-500">
         On-chain data provided by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">GeckoTerminal</a> · Powered by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko API</a> (live trades streamed, 10s checks as backup) · Wallet tags via Helius · Not financial advice.
@@ -482,6 +496,17 @@ function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode
         <a href={`https://solscan.io/tx/${x.tx}`} target="_blank" rel="noreferrer" className={`font-semibold ${big ? "text-white" : "text-zinc-300"}`}>{usd(x.usd)}</a>
         <div className="text-[10px] text-zinc-500">{ago(x.t)} ago</div>
       </div>
+    </div>
+  );
+}
+
+// small segmented switch used inside sections
+function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: readonly (readonly [T, string])[] }) {
+  return (
+    <div className="flex w-fit max-w-full rounded-full bg-white/[0.04] p-0.5 text-xs font-semibold ring-1 ring-inset ring-white/[0.08]">
+      {options.map(([k, label]) => (
+        <button key={k} onClick={() => onChange(k)} className={`rounded-full px-3 py-1.5 ${value === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>{label}</button>
+      ))}
     </div>
   );
 }

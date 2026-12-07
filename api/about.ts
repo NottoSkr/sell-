@@ -33,6 +33,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       launchpad: lp ? { pct: num(lp.graduation_percentage), done: lp.completed === true } : null,
     });
   } catch (e) {
-    return res.status(502).json({ error: (e as Error).message });
+    const msg = (e as Error).message;
+    // CoinGecko has no token at this address: most likely a wallet. The Watch box uses this to open the wallet instead.
+    if (msg.startsWith("CoinGecko 404")) { res.setHeader("Cache-Control", "s-maxage=3600"); return res.status(404).json({ error: "Not a token" }); }
+    return res.status(502).json({ error: msg });
   }
 }
