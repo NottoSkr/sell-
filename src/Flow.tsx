@@ -1,4 +1,5 @@
 import Chart from "./Chart";
+import WName from "./WName";
 import About, { useAbout } from "./About";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
@@ -395,7 +396,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                     {linked.wallets.map((w) => (
                       <button key={w} onClick={() => openWallet(w)}
                         className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-                        {short(w)}<span className="text-zinc-500">›</span>
+                        <WName w={w} /><span className="text-zinc-500">›</span>
                       </button>
                     ))}
                   </div>
@@ -444,7 +445,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-xs font-bold ${i === 0 ? "bg-amber-300 text-zinc-900" : "bg-white/[0.06] text-zinc-300"}`}>{i + 1}</span>
                   <div className="min-w-0">
-                    <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
+                    <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10"><WName w={r.w} /><span className="text-zinc-500">›</span></button>
                     <div><Tag w={r.w} /></div>
                   </div>
                 </div>
@@ -457,7 +458,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             ))}
             {losers.length > 0 && (
               <div className="mt-2 text-[11px] text-zinc-500">
-                Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mb-1 mr-1.5 inline-flex rounded-md bg-red-400/10 px-1.5 py-0.5 font-mono text-red-300 ring-1 ring-inset ring-red-400/20 active:bg-red-400/20">{short(r.w)} {usd(r.pnl)}</button>)}
+                Worst: {losers.map((r) => <button key={r.w} onClick={() => openWallet(r.w)} className="mb-1 mr-1.5 inline-flex rounded-md bg-red-400/10 px-1.5 py-0.5 font-mono text-red-300 ring-1 ring-inset ring-red-400/20 active:bg-red-400/20"><WName w={r.w} /> {usd(r.pnl)}</button>)}
               </div>
             )}
           </div>}
@@ -487,7 +488,7 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
       {rows.map((r) => (
         <div key={r.w} className="flex items-center justify-between gap-2 border-b border-white/[0.05] py-2">
           <div className="min-w-0">
-            <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(r.w)}<span className="text-zinc-500">›</span></button>
+            <button onClick={() => openWallet(r.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10"><WName w={r.w} /><span className="text-zinc-500">›</span></button>
             <div><Tag w={r.w} /></div>
           </div>
           <div className="text-right">
@@ -506,7 +507,7 @@ function Row({ x, Tag, flash }: { x: Trade; Tag: (p: { w: string }) => ReactNode
     <div className={`flex items-center justify-between gap-2 border-b border-white/[0.05] border-l-2 py-2 pl-2.5 pr-1 ${x.k === "b" ? "border-l-emerald-400" : "border-l-red-400"} ${big ? (x.k === "b" ? "bg-emerald-400/[0.07]" : "bg-red-400/[0.07]") : ""} ${flash ? "flash" : ""}`}>
       <div className="min-w-0">
         <span className={x.k === "b" ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{x.k === "b" ? "BUY" : "SELL"}</span>{" "}
-        <button onClick={() => openWallet(x.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">{short(x.w)}<span className="text-zinc-500">›</span></button>
+        <button onClick={() => openWallet(x.w)} className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10"><WName w={x.w} /><span className="text-zinc-500">›</span></button>
         <div><Tag w={x.w} /></div>
       </div>
       <div className="text-right">
