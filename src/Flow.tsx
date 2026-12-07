@@ -1,3 +1,5 @@
+import Chart from "./Chart";
+import About from "./About";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
@@ -9,7 +11,7 @@ import { findLinked, linkedText, verdict } from "./edge";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; complete: boolean; coveredHours: number };
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; mcap?: number | null; supply?: number | null; complete: boolean; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 // short track record from /api/wallet?ws=
 type Badge = { coins: number; wins: number; losses: number; earlyBuys: number; medianHoldMin: number | null; flips: number };
@@ -186,13 +188,12 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
-  const [view, setView] = useState<"traders" | "holders" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [view, setView] = useState<"traders" | "holders" | "about" | "buyers" | "sellers" | "big" | "live">("traders");
   const [bigChart, setBigChart] = useState(false);
   const [span, setSpan] = useState<"all" | "today">("all");
   const insights = useInsights(mint);
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
-  const chartSrc = meta?.pool ? `https://www.geckoterminal.com/solana/pools/${meta.pool}?embed=1&info=0&swaps=0&grayscale=0&light_chart=0&bg_color=0b0d10` : "";
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
   const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
@@ -288,6 +289,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                   {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
                 </span>
               )}
+              {meta.mcap != null && <span className="num whitespace-nowrap text-xs font-semibold text-zinc-400">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
             </div>
           )}
           {meta.launched && (
@@ -344,26 +346,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         );
       })()}
       {meta.pool && (
-        <div>
-          <div className="-mx-3 h-[62vh] min-h-[380px] max-h-[600px] overflow-hidden rounded-xl ring-1 ring-white/[0.06] sm:-mx-1">
-            {!bigChart && <iframe title={`${meta.symbol} chart`} src={chartSrc} className="h-full w-full" frameBorder={0} loading="lazy" allow="clipboard-write" />}
-          </div>
-          <button onClick={() => setBigChart(true)}
-            className="mt-2 w-full rounded-xl bg-white/[0.04] py-2 text-sm font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-            ⤢ Full-screen chart
-          </button>
-        </div>
-      )}
-      {bigChart && meta.pool && (
-        // full-screen chart: tap ✕ to come back
-        <div className="fixed inset-0 z-50 flex flex-col bg-[#0b0d10]">
-          <div className="flex items-center justify-between px-4 py-2">
-            <span className="font-display font-bold">{meta.symbol} <span className="num text-zinc-400">{priceNow != null ? fmtPrice(priceNow) : ""}</span></span>
-            <button onClick={() => setBigChart(false)} aria-label="Close full-screen chart"
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-lg text-zinc-200 ring-1 ring-inset ring-white/15">✕</button>
-          </div>
-          <iframe title={`${meta.symbol} chart full screen`} src={chartSrc} className="min-h-0 w-full flex-1" frameBorder={0} allow="clipboard-write" />
-        </div>
+        <Chart pool={meta.pool} mint={mint} supply={meta.supply ?? null} big={bigChart} onBig={setBigChart}
+          tick={trades[0]?.p ? { t: trades[0].t, p: trades[0].p, usd: trades[0].usd } : null} />
       )}
 
       <div className="grid grid-cols-2 gap-2">
@@ -400,7 +384,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Faded box = this coin trades so fast our data doesn’t reach back that far yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
 
       <div className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 text-xs font-semibold">
-        {([["traders", "Top traders"], ["holders", "Holders"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
+        {([["traders", "Top traders"], ["holders", "Holders"], ["about", "About"], ["buyers", "Buyers"], ["sellers", "Sellers"], ["big", "Big trades"], ["live", "Live"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
             className={`shrink-0 rounded-full px-3 py-1.5 ring-1 ring-inset transition ${view === k ? "bg-zinc-100 text-zinc-900 ring-transparent" : "text-zinc-400 ring-white/10"}`}>
             {label}{k === "live" && live ? " •" : ""}
@@ -445,6 +429,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {view === "buyers" && <WalletList title="Biggest buyers (24h)" rows={buyers} Tag={Tag} />}
       {view === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
       {view === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
+      {view === "about" && <About mint={mint} mcap={meta.mcap ?? null} launched={meta.launched ?? null} />}
       {view === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
 
       <p className="text-[11px] text-zinc-500">
