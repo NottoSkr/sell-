@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
@@ -264,6 +264,13 @@ export default function App() {
     if (w) { setWallet(w); setTab("bags"); run(w); }
   }, []);
 
+  // publish the sticky header's height so the coin bar can sit right under it
+  const hdrRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = hdrRef.current; if (!el) return;
+    const set = () => document.documentElement.style.setProperty("--hdr", `${el.offsetHeight}px`);
+    set(); const ro = new ResizeObserver(set); ro.observe(el); return () => ro.disconnect();
+  }, []);
   const [tokenErr, setTokenErr] = useState("");
   function watchToken(t: string) {
     const m = t.trim();
@@ -308,7 +315,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen pb-20">
-      <header className="sticky top-0 z-10 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
+      <header ref={hdrRef} className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
           <div className="font-display text-2xl font-bold tracking-tight">coin<span className="text-emerald-400">fyi</span></div>
           <div className="flex rounded-full bg-white/[0.05] p-1 ring-1 ring-inset ring-white/[0.06]">
