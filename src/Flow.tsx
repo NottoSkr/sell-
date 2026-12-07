@@ -34,6 +34,8 @@ const usd = (n: number) => {
   if (a > 0 && a < 1) return "<$1";
   return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
 };
+// 1,234 → 1.2K so wallet counts fit in the boxes
+const count = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 // age of the coin's oldest pool we know about. For old coins this can be younger than the coin itself.
 const age = (t: number) => {
   const d = (Date.now() - t) / 864e5;
@@ -187,14 +189,27 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     return () => clearInterval(id);
   }, [live, metaReady, streaming, mint]);
 
-  // Our own trades when they cover the whole window (live, updates every trade). When a coin is too busy for
-  // that, CoinGecko's buy/sell totals for the pool over that window (complete, refreshed when the coin reloads).
-  const stats = useMemo(() => WINDOWS.map((w) => {
-    const have = !meta ? 0 : meta.complete ? Infinity : meta.coveredHours * 36e5;
-    const cg = meta?.windows?.[w.k === "5m" ? "m5" : w.k];
-    if (w.ms > have * 1.05 && cg) return { ...w, ...cg, src: "cg" as const };
-    return { ...w, ...windowStats(trades, w.ms), src: "ours" as const };
-  }), [trades, meta]);
+  // One box per window the coin is old enough for, plus a Total box for coins under a day old.
+  // Our own trades when they cover the window (live, updates every trade); otherwise CoinGecko's buy/sell
+  // totals for the pool (complete, refreshed when the coin reloads). A window neither covers isn't shown.
+  const stats = useMemo(() => {
+    if (!meta) return [];
+    const age = meta.launched ? Date.now() - meta.launched : Infinity;
+    const have = meta.complete ? Infinity : meta.coveredHours * 36e5;
+    const out: ({ k: string; ms: number; src: "ours" | "cg"; buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null })[] = [];
+    for (const w of WINDOWS) {
+      if (w.ms >= age) continue; // coin isn't that old yet
+      const cg = meta.windows?.[({ "5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24" } as Record<string, string>)[w.k]];
+      if (w.ms <= have * 1.05) out.push({ ...w, ...windowStats(trades, w.ms), src: "ours" });
+      else if (cg) out.push({ ...w, ...cg, src: "cg" });
+    }
+    if (age < DAY) {
+      const cg = meta.windows?.h24; // the coin's whole life fits in CoinGecko's 24h window
+      if (age <= have * 1.05) out.push({ k: "total", ms: age, ...windowStats(trades, age + 60_000), src: "ours" });
+      else if (cg) out.push({ k: "total", ms: age, ...cg, src: "cg" });
+    }
+    return out;
+  }, [trades, meta]);
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
@@ -277,9 +292,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     for (const s of stats.slice(1, 3)) {
       if (s.change == null || s.n < 10) continue;
       if (s.net > 0 && s.change < -0.01)
-        return { tone: "amber", text: `Last ${s.k}: buyers are up ${usd(s.net)} net, but price is down ${(s.change * -100).toFixed(1)}%. Lots of small sells are soaking up a few big buys. Holders may be selling into a whale.` };
+        return { tone: "amber", text: `${s.k === "total" ? "Since launch" : `Last ${s.k}`}: buyers are up ${usd(s.net)} net, but price is down ${(s.change * -100).toFixed(1)}%. Lots of small sells are soaking up a few big buys. Holders may be selling into a whale.` };
       if (s.net < 0 && s.change > 0.01)
-        return { tone: "amber", text: `Last ${s.k}: price is up ${(s.change * 100).toFixed(1)}% while sellers are out ${usd(-s.net)} net. Thin buying is lifting the price. That can reverse fast.` };
+        return { tone: "amber", text: `${s.k === "total" ? "Since launch" : `Last ${s.k}`}: price is up ${(s.change * 100).toFixed(1)}% while sellers are out ${usd(-s.net)} net. Thin buying is lifting the price. That can reverse fast.` };
     }
     return null;
   }, [stats]);
@@ -417,33 +432,24 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           })()}
           {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
 
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className={`grid gap-1.5 ${["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"][stats.length] ?? "grid-cols-4"}`}>
             {stats.map((s) => {
-              // window reaches past the data we have (busy coin) or past the coin's whole life
-              const age = meta.launched ? Date.now() - meta.launched : Infinity;
-              const haveMs = meta.complete ? Infinity : meta.coveredHours * 36e5;
-              // our trades don't reach back far enough for this window (and don't cover the coin's whole life either)
-              const short = s.src === "ours" && s.ms > haveMs * 1.05 && haveMs < age * 0.95;
-              // window is longer than the coin has existed, and we have every trade since it started
-              const young = !short && s.src === "ours" && s.ms > age;
               return (
-                <div key={s.k} className={`rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06] ${short ? "opacity-50" : ""}`}>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k}</div>
+                <div key={s.k} className="rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06]">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k === "total" ? "Total" : s.k}</div>
                   <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
                   <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
                     <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
                   </div>
-                  <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{s.buyers}</span> in · <span className="text-red-400/80">{s.sellers}</span> out</div>
+                  <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{count(s.buyers)}</span> in · <span className="text-red-400/80">{count(s.sellers)}</span> out</div>
                   {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
-                  {short && <div className="whitespace-nowrap text-[9px] text-amber-300/80">only {meta.coveredHours < 1 ? `${Math.round(meta.coveredHours * 60)}m` : `${meta.coveredHours.toFixed(1)}h`} of data</div>}
-                  {young && <div className="whitespace-nowrap text-[9px] text-zinc-500">coin's whole life</div>}
-                  {s.src === "cg" && <div className="whitespace-nowrap text-[9px] text-zinc-500">via CoinGecko</div>}
+                  {s.k === "total" && <div className="whitespace-nowrap text-[9px] text-zinc-500">since launch</div>}
                 </div>
               );
             })}
           </div>
           <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
-          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. “via CoinGecko” = this coin trades too fast for us to load every trade, so the box uses CoinGecko’s own buy/sell totals for the pool (refreshed when you reopen the coin). Faded box = no full data for that window yet. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Boxes only show windows the coin is old enough for; Total = since launch. Very busy coins use CoinGecko’s own buy/sell totals for the pool on the longer windows. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
         </div>
       )}
 
