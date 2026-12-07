@@ -3,7 +3,7 @@
 // No `since`: pages back through the last 24h. With `since`: only trades newer than that (for live refresh).
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
-import { saveToken, saveTrades } from "./_lib/db.js";
+import { savedTrades, saveToken, saveTrades } from "./_lib/db.js";
 import { fetchTrades, topPool } from "./_lib/trades.js";
 
 export type { Trade } from "./_lib/trades.js";
@@ -23,11 +23,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!pool) return res.status(404).json({ error: "No trading pool found for this token." });
 
     const stop = since || Date.now() - DAY;
-    const { trades: out, complete } = await fetchTrades(mint, pool, stop, since ? 1 : MAX_PAGES);
+    const fetched = await fetchTrades(mint, pool, stop, since ? 1 : MAX_PAGES);
+    let out = fetched.trades, complete = fetched.complete;
+
+    // Busy coin: 12 pages didn't reach back 24h. Fill in older trades from our own database (saved by earlier
+    // visits and the 15-minute collector), but only while they're continuous — stop at the first gap bigger
+    // than 5 minutes, so a window is never counted as covered when we're missing trades in the middle.
+    if (!since && !complete && out.length) {
+      const oldest = out[out.length - 1].t;
+      const older = await savedTrades(mint, stop, oldest, 12000).catch(() => []);
+      const seen = new Set(out.map((x) => `${x.tx}|${x.w}|${x.k}`));
+      let edge = oldest, added = 0;
+      for (const x of older) {
+        if (edge - x.t > 5 * 60_000) break;
+        edge = x.t;
+        const k = `${x.tx}|${x.w}|${x.k}`;
+        if (!seen.has(k)) { seen.add(k); out.push(x); added++; }
+      }
+      if (added) {
+        out = out.sort((a, b) => b.t - a.t);
+        const reach = out[out.length - 1].t;
+        if (reach - stop < 5 * 60_000 || (meta.launched && reach - meta.launched < 5 * 60_000)) complete = true;
+      }
+    }
     const covered = out.length ? (Date.now() - out[out.length - 1].t) / 3600000 : 0;
 
     // save to trade history after responding, so lookups never slow down or fail because of it
-    waitUntil(Promise.all([saveTrades(mint, out, meta.launched), saveToken(mint, meta.symbol, meta.image, meta.launched)]).catch((e) => console.error("saveTrades", e)));
+    waitUntil(Promise.all([saveTrades(mint, fetched.trades, meta.launched), saveToken(mint, meta.symbol, meta.image, meta.launched)]).catch((e) => console.error("saveTrades", e)));
 
     res.setHeader("Cache-Control", since ? "s-maxage=5, stale-while-revalidate=10" : "s-maxage=30, stale-while-revalidate=60");
     return res.status(200).json({ mint, pool, symbol: meta.symbol, name: meta.name, image: meta.image, price: meta.price, change24: meta.change24, base: meta.base, launched: meta.launched, mcap: meta.mcap, supply: meta.supply, trades: out, complete, coveredHours: Math.min(24, covered) });
