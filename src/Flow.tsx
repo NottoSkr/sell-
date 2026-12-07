@@ -186,10 +186,12 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
   const [view, setView] = useState<"traders" | "holders" | "buyers" | "sellers" | "big" | "live">("traders");
+  const [bigChart, setBigChart] = useState(false);
   const [span, setSpan] = useState<"all" | "today">("all");
   const insights = useInsights(mint);
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
+  const chartSrc = meta?.pool ? `https://www.geckoterminal.com/solana/pools/${meta.pool}?embed=1&info=0&swaps=0&grayscale=0&light_chart=0&bg_color=0b0d10` : "";
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
   const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
@@ -267,10 +269,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           <div className="flex items-baseline gap-1.5 font-display text-xl font-bold"><span className="min-w-0 truncate">{meta.symbol}</span><span className="shrink-0 text-zinc-400">money flow</span></div>
           {meta.name && meta.name !== meta.symbol && <div className="truncate text-xs text-zinc-500">{meta.name}</div>}
           {priceNow != null && (
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="num font-display text-2xl font-bold">{fmtPrice(priceNow)}</span>
               {meta.change24 != null && (
-                <span className={`num rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
+                <span className={`num whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
                   {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
                 </span>
               )}
@@ -286,19 +288,32 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
           </div>
         </div>
-        <button onClick={() => setLive(!live)} className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
+        <button onClick={() => setLive(!live)} className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
           <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? (streaming ? "Live" : "Live · 10s") : "Paused"}
         </button>
         {onClose && <button onClick={onClose} className="px-2 text-zinc-500">✕</button>}
       </div>
 
       {meta.pool && (
-        <div className="-mx-1 h-[300px] overflow-hidden rounded-xl ring-1 ring-white/[0.06]">
-          <iframe
-            title={`${meta.symbol} chart`}
-            src={`https://www.geckoterminal.com/solana/pools/${meta.pool}?embed=1&info=0&swaps=0&grayscale=0&light_chart=0&bg_color=0b0d10`}
-            className="h-full w-full" frameBorder={0} loading="lazy" allow="clipboard-write"
-          />
+        <div>
+          <div className="-mx-3 h-[62vh] min-h-[380px] max-h-[600px] overflow-hidden rounded-xl ring-1 ring-white/[0.06] sm:-mx-1">
+            {!bigChart && <iframe title={`${meta.symbol} chart`} src={chartSrc} className="h-full w-full" frameBorder={0} loading="lazy" allow="clipboard-write" />}
+          </div>
+          <button onClick={() => setBigChart(true)}
+            className="mt-2 w-full rounded-xl bg-white/[0.04] py-2 text-sm font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+            ⤢ Full-screen chart
+          </button>
+        </div>
+      )}
+      {bigChart && meta.pool && (
+        // full-screen chart: tap ✕ to come back
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#0b0d10]">
+          <div className="flex items-center justify-between px-4 py-2">
+            <span className="font-display font-bold">{meta.symbol} <span className="num text-zinc-400">{priceNow != null ? fmtPrice(priceNow) : ""}</span></span>
+            <button onClick={() => setBigChart(false)} aria-label="Close full-screen chart"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-lg text-zinc-200 ring-1 ring-inset ring-white/15">✕</button>
+          </div>
+          <iframe title={`${meta.symbol} chart full screen`} src={chartSrc} className="min-h-0 w-full flex-1" frameBorder={0} allow="clipboard-write" />
         </div>
       )}
 
