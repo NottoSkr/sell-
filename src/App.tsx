@@ -202,7 +202,7 @@ function BagCard({ b }: { b: Bag }) {
                 <Stat k="Holders" v={check.holders?.toLocaleString() ?? "—"} />
                 <Stat k="Top 10" v={check.top10Pct == null ? "—" : `${check.top10Pct.toFixed(0)}%`} />
               </div>
-              {check.liquidity7d.supported && (
+              {check.liquidity7d.supported && ((check.liquidity7d.added ?? 0) > 0 || (check.liquidity7d.removed ?? 0) > 0) && (
                 <Stat k="Pool liquidity, 7 days" v={`+${usd(check.liquidity7d.added)} / −${usd(check.liquidity7d.removed)}`}
                   tone={(check.liquidity7d.net ?? 0) < 0 ? "bad" : "good"} />
               )}
