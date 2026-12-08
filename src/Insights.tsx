@@ -109,7 +109,7 @@ function flowLine(p: HolderPnl | null | undefined) {
 }
 type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null; pnl?: HolderPnl | null }[] };
 
-type Tag = { text: string; tone: "good" | "bad" | "warn" | "info" | "muted" };
+export type Tag = { text: string; tone: "good" | "bad" | "warn" | "info" | "muted" };
 const TAG: Record<Tag["tone"], string> = {
   good: "bg-emerald-400/10 text-emerald-300 ring-emerald-400/20",
   bad: "bg-red-400/10 text-red-300 ring-red-400/20",
@@ -141,7 +141,7 @@ function useHolderCount(mint: string) {
 
 // Mobula's labels for each top holder on this coin (bundler, sniper, insider…) + the trading app they use
 type MLabel = { labels: string[]; platform: string | null };
-function useHolderLabels(ws: string[], mint: string) {
+export function useHolderLabels(ws: string[], mint: string) {
   const key = [...ws].sort().join(",");
   const [data, setData] = useState<Record<string, MLabel>>({});
   useEffect(() => {
@@ -160,7 +160,7 @@ const LABEL: Record<string, Tag> = {
   smartTrader: { text: "smart trader", tone: "good" },
   proTrader: { text: "pro trader", tone: "good" },
 };
-const labelTag = (l: string): Tag => LABEL[l] ?? { text: l.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), tone: "muted" };
+export const labelTag = (l: string): Tag => LABEL[l] ?? { text: l.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), tone: "muted" };
 
 // Who funded each top holder (cached server-side). Only asked once per set of wallets.
 function useHolderFunders(ws: string[]) {
