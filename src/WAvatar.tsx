@@ -1,9 +1,9 @@
-// A wallet's profile picture (pump.fun profile, or a known trader's X avatar). Renders nothing if there isn't one.
+// A known trader's picture (added by hand in kols.ts, else their X avatar). Renders nothing if there isn't one.
 import { useState } from "react";
-import { usePfp } from "./names";
+import { pfpOf } from "./names";
 
 export default function WAvatar({ w, size = 16 }: { w: string; size?: number }) {
-  const src = usePfp(w);
+  const src = pfpOf(w);
   const [bad, setBad] = useState<string | null>(null);
   if (!src || bad === src) return null;
   return (

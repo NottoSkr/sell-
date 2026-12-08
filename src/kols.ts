@@ -3,7 +3,8 @@
 // Exception: entries without `x` were confirmed from the Pump.fun app directly but have no linked X,
 // so only their Pump.fun username is shown.
 // Source for every entry: https://pump.fun/profile/<wallet>. Add more the same way.
-export type Kol = { name: string; x?: string };
+// `pfp`: optional picture link (e.g. the image from their pump.fun profile, added by hand). Without it, the X avatar is used.
+export type Kol = { name: string; x?: string; pfp?: string };
 
 export const KOLS: Record<string, Kol> = {
   "6a7igBmQv8i2d6GhojijpVatGrsrMCUXKSNz4gQoDz3v": { name: "Ansem", x: "blknoiz06" },
