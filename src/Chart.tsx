@@ -198,7 +198,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             className="flex h-10 w-10 items-center justify-center rounded-full bg-white/[0.08] text-lg text-zinc-200 ring-1 ring-inset ring-white/15">✕</button>
         </div>
       )}
-      <div className={`relative overflow-hidden rounded-xl ring-1 ring-white/[0.06] ${big ? "min-h-0 flex-1" : "h-[52vh] min-h-[340px] max-h-[520px]"}`}>
+      <div className={`relative overflow-hidden rounded-xl ring-1 ring-white/[0.06] ${big ? "min-h-0 flex-1" : "h-[52svh] min-h-[340px] max-h-[520px]"}`}>
         <div ref={box} className="h-full w-full" />
         {(() => {
           const r = hover ?? raw.current[raw.current.length - 1];
