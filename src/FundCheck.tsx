@@ -4,9 +4,9 @@ import { useState } from "react";
 import { openWallet } from "./WalletRecord";
 import WName from "./WName";
 
-type Funder = { funder: string | null; name: string | null; kind: string | null; at: number | null };
+export type Funder = { funder: string | null; name: string | null; kind: string | null; at: number | null };
 const COLORS = ["ring-amber-300/70 bg-amber-300/10", "ring-sky-300/70 bg-sky-300/10", "ring-fuchsia-300/70 bg-fuchsia-300/10", "ring-lime-300/70 bg-lime-300/10", "ring-orange-300/70 bg-orange-300/10"];
-const isExchange = (f: Funder) => /exchange|cex/i.test(f.kind ?? "") || /binance|coinbase|okx|bybit|kraken|kucoin|gate|mexc|bitget|htx|crypto\.com/i.test(f.name ?? "");
+export const isExchange = (f: Funder) => /exchange|cex/i.test(f.kind ?? "") || /binance|coinbase|okx|bybit|kraken|kucoin|gate|mexc|bitget|htx|crypto\.com/i.test(f.name ?? "");
 
 export default function FundCheck({ wallets }: { wallets: string[] }) {
   const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");

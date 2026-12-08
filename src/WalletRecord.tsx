@@ -66,6 +66,29 @@ function upgrade(d: { record: Rec | null; coins: Coin[]; label?: string | null }
   return { ...d, record, coins };
 }
 
+// The wallet's results across all Solana coins, from CoinGecko. Shows even when coinfyi hasn't seen it trade yet.
+function AllTime({ w }: { w: string }) {
+  const [d, setD] = useState<{ realized: number | null; unrealized: number | null; tokens: number | null } | null>(null);
+  useEffect(() => {
+    setD(null);
+    let dead = false;
+    fetch(`/api/wallet-pnl?w=${w}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead) setD(j); }).catch(() => {});
+    return () => { dead = true; };
+  }, [w]);
+  if (!d || (d.realized == null && d.unrealized == null)) return null;
+  const tone = (n: number | null) => (n == null ? "text-zinc-300" : n >= 0 ? "text-emerald-300" : "text-red-300");
+  return (
+    <div className="mt-4 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">All Solana coins · CoinGecko</div>
+      <div className="mt-1 grid grid-cols-3 gap-2">
+        <div><div className="text-[10px] text-zinc-500">Cashed out</div><div className={`num font-display font-bold ${tone(d.realized)}`}>{d.realized != null ? usd(d.realized) : "—"}</div></div>
+        <div><div className="text-[10px] text-zinc-500">Still open</div><div className={`num font-display font-bold ${tone(d.unrealized)}`}>{d.unrealized != null ? usd(d.unrealized) : "—"}</div></div>
+        <div><div className="text-[10px] text-zinc-500">Coins traded</div><div className="num font-display font-bold">{d.tokens ?? "—"}</div></div>
+      </div>
+    </div>
+  );
+}
+
 export default function WalletRecord() {
   const [w, setW] = useState("");
   const [data, setData] = useState<{ record: Rec | null; coins: Coin[]; label?: string | null } | null>(null);
@@ -149,6 +172,8 @@ export default function WalletRecord() {
         {watchNote && <p className="mt-3 rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-200 ring-1 ring-inset ring-amber-300/20">{watchNote}</p>}
         {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
         {!data && !err && <div className="mt-4 space-y-2">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
+
+        {data && <AllTime w={w} />}
 
         {data && !r && <p className="mt-4 text-zinc-400">{watched.some((x) => x.w === w)
           ? "No finished buys to score yet. Its trades are being saved, so its record fills in as it buys and sells (checked every 15 minutes)."

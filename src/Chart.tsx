@@ -29,7 +29,7 @@ const store = {
 const fmtMcap = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
 // tiny prices the way pump.fun/DEX charts write them: 0.00001202 → $0.0₄1202 (keeps the price axis narrow)
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
-const fmtPx = (v: number) => {
+export const fmtPx = (v: number): string => {
   if (!(v > 1e-14)) return "$0";
   if (v >= 1) return `$${v.toFixed(v >= 1000 ? 0 : 2)}`;
   if (v >= 0.001) return `$${v.toFixed(4)}`;
