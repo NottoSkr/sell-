@@ -1,5 +1,5 @@
 // GET /api/chart?pool=<pool>&mint=<token>&tf=1m|5m|15m|1h|4h|1d
-// Candles for the coin's main pool, priced in USD for this coin (CoinGecko onchain OHLCV).
+// Up to 1000 candles (CoinGecko's max) for the coin's main pool, priced in USD for this coin (CoinGecko onchain OHLCV).
 // Returns { candles: [time(s), open, high, low, close, volumeUsd][] } oldest first.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg } from "./_lib/cg.js";
@@ -19,7 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const tf = TF[String(req.query.tf ?? "15m")];
   if (!B58.test(pool) || !B58.test(mint) || !tf) return res.status(400).json({ error: "Bad request" });
   try {
-    const j: any = await cg(`/pools/${pool}/ohlcv/${tf.path}?aggregate=${tf.agg}&limit=300&currency=usd&token=${mint}`);
+    const j: any = await cg(`/pools/${pool}/ohlcv/${tf.path}?aggregate=${tf.agg}&limit=1000&currency=usd&token=${mint}`);
     const rows: number[][] = (j?.data?.attributes?.ohlcv_list ?? [])
       .map((r: unknown[]) => r.map(Number))
       .filter((r: number[]) => r.length >= 6 && r.every(Number.isFinite))
