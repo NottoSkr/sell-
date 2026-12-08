@@ -278,6 +278,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
         {TFS.map(([x]) => (
           <button key={x} onClick={() => pick<Tf>("cf-tf", setTf)(x)} className={pill(tf === x)}>{x === "1h" || x === "4h" || x === "1d" ? x.toUpperCase() : x}</button>
         ))}
+        {!big && <button onClick={() => onBig(true)} className={`${pill(false)} ml-auto`} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
         <span className="basis-full" />
         <div className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5 ring-1 ring-inset ring-white/10">
           {(["candles", "line"] as const).map((v) => (
@@ -298,7 +299,6 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
           </div>
         )}
         <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
-        {!big && <button onClick={() => onBig(true)} className={pill(false)} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
       </div>
     </div>
   );
