@@ -27,11 +27,16 @@ const store = {
 
 // $170.8K style for market cap, more digits for tiny prices
 const fmtMcap = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`;
+// tiny prices the way pump.fun/DEX charts write them: 0.00001202 → $0.0₄1202 (keeps the price axis narrow)
+const SUB = "₀₁₂₃₄₅₆₇₈₉";
 const fmtPx = (v: number) => {
+  if (!(v > 1e-14)) return "$0";
   if (v >= 1) return `$${v.toFixed(v >= 1000 ? 0 : 2)}`;
-  if (v <= 0) return "$0";
-  const digits = Math.min(12, Math.max(4, 3 - Math.floor(Math.log10(v))));
-  return `$${v.toFixed(digits)}`;
+  if (v >= 0.001) return `$${v.toFixed(4)}`;
+  const zeros = -Math.floor(Math.log10(v)) - 1;               // zeros right after "0."
+  const sig = Math.round(v * 10 ** (zeros + 4));              // first 4 significant digits
+  if (sig >= 10000) return fmtPx(Number(v.toPrecision(4)));   // rounding carried into another digit
+  return `$0.0${String(zeros).split("").map((d) => SUB[+d]).join("")}${String(sig).replace(/0+$/, "") || "0"}`;
 };
 
 export default function Chart({ pool, mint, symbol, image, supply, launched, tick, big, onBig }: {
@@ -190,8 +195,9 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             const n = raw.current.length, ts = chart.current?.timeScale();
             if (!ts) return;
             ts.fitContent();
-            // coins up to 30 days old open on their whole life; older coins on the most recent ~150 candles
-            if (!young && n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
+            // open on the most recent ~150 candles so you can swipe right away; young coins have their whole
+            // life loaded, so swiping left goes all the way to launch (⟲ Lifespan shows it all at once)
+            if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
           });
           setState("ok");
         })
@@ -291,7 +297,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ))}
           </div>
         )}
-        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the whole chart">⟲ All</button>
+        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
         {!big && <button onClick={() => onBig(true)} className={pill(false)} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
       </div>
     </div>
