@@ -3,6 +3,29 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num } from "./_lib/cg.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+async function rpc(method: string, params: unknown) {
+  const key = process.env.HELIUS_API_KEY;
+  if (!key) throw new Error("HELIUS_API_KEY is not set");
+  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const j: any = await r.json();
+  if (j.error) throw new Error(j.error.message ?? "RPC error");
+  return j.result;
+}
+
+// Brand-new coins: CoinGecko has no holder count yet, so count wallets holding it straight from the chain
+// (Helius DAS, one page of up to 1000 token accounts). A full page means it's not a tiny coin: give up rather than
+// page through, so this always stays one cheap call.
+async function chainHolders(mint: string): Promise<number | null> {
+  const r = await rpc("getTokenAccounts", { mint, limit: 1000, page: 1, options: { showZeroBalance: false } }); // DAS takes an object, not an array
+  const list: any[] = r?.token_accounts ?? [];
+  if (list.length >= 1000) return null;
+  return new Set(list.filter((a) => Number(a?.amount) > 0).map((a) => a.owner)).size;
+}
+
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -13,7 +36,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const a = j?.data?.attributes ?? {};
     const lp = a.launchpad_details ?? null;
     const dist = a.holders?.distribution_percentage ?? null;
-    res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=1800");
+    let holders = num(a.holders?.count);
+    const fromChain = holders == null;
+    if (fromChain) holders = await chainHolders(mint).catch(() => null);
+    // a chain count on a new coin changes fast, so keep it fresh
+    res.setHeader("Cache-Control", fromChain ? "s-maxage=60, stale-while-revalidate=120" : "s-maxage=600, stale-while-revalidate=1800");
     return res.status(200).json({
       description: str(a.description),
       websites: (Array.isArray(a.websites) ? a.websites : []).filter((u: unknown) => typeof u === "string" && /^https?:\/\//.test(u)).slice(0, 3),
@@ -21,7 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       telegram: str(a.telegram_handle),
       discord: str(a.discord_url),
       categories: (Array.isArray(a.categories) ? a.categories : []).filter((c: unknown) => typeof c === "string").slice(0, 6),
-      holders: num(a.holders?.count),
+      holders,
       top10: num(dist?.top_10),
       devPct: num(a.developer_holding_percentage),
       dev: str(a.developer_address),
