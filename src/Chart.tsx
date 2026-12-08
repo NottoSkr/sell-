@@ -196,7 +196,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             if (!ts) return;
             ts.fitContent();
             // open on the most recent ~150 candles so you can swipe right away; young coins have their whole
-            // life loaded, so swiping left goes all the way to launch (⟲ All shows it all at once)
+            // life loaded, so swiping left goes all the way to launch (⟲ Lifespan shows it all at once)
             if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
           });
           setState("ok");
@@ -297,7 +297,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ))}
           </div>
         )}
-        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the whole chart">⟲ All</button>
+        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
         {!big && <button onClick={() => onBig(true)} className={pill(false)} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
       </div>
     </div>
