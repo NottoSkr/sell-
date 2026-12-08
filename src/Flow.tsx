@@ -231,6 +231,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
+  // market cap from the same live price (CoinGecko's MC updates on its own schedule and drifts from the price)
+  const mcNow = priceNow != null && meta?.supply ? priceNow * meta.supply : meta?.mcap ?? null;
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
   const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
   const losers = [...traders].reverse().filter((x) => x.pnl < 0).slice(0, 3);
@@ -324,7 +326,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             : <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[9px] font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</span>}
           <span className="min-w-0 truncate font-display font-bold">{meta.symbol}</span>
           {priceNow != null && <span className="num ml-auto shrink-0 font-semibold">{fmtPrice(priceNow)}</span>}
-          {meta.mcap != null && <span className="num shrink-0 text-xs text-zinc-400">MC {meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
+          {mcNow != null && <span className="num shrink-0 text-xs text-zinc-400">MC {mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`}</span>}
           {meta.change24 != null && <span className={`num shrink-0 text-xs font-semibold ${meta.change24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}%</span>}
         </button>
       </div>
@@ -353,7 +355,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           </div>
         )}
         <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
-          {meta.mcap != null && <span className="font-semibold text-zinc-300">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`} · </span>}
+          {mcNow != null && <span className="font-semibold text-zinc-300">MC {mcNow >= 1e9 ? `$${(mcNow / 1e9).toFixed(2)}B` : mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`} · </span>}
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
               🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
@@ -494,7 +496,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {feed === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
         </div>
       )}
-      {view === "about" && <About mint={mint} mcap={meta.mcap ?? null} launched={meta.launched ?? null} />}
+      {view === "about" && <About mint={mint} mcap={mcNow} launched={meta.launched ?? null} />}
 
     </section>
   );
