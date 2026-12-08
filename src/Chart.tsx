@@ -41,6 +41,9 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   const chart = useRef<IChartApi | null>(null);
   const candle = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const touching = useRef(false);
+  const olderBusy = useRef(false);   // fetching older candles right now
+  const olderDone = useRef(false);   // reached the coin's first candle
+  const key = useRef("");
   const line = useRef<ISeriesApi<"Line"> | null>(null);
   const vol = useRef<ISeriesApi<"Histogram"> | null>(null);
   const raw = useRef<Raw[]>([]);
@@ -87,6 +90,10 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
       touching.current = t != null;
       setHover(t == null ? null : raw.current.find((r) => r[0] === t) ?? null);
     });
+    // scrolled back to the oldest loaded candle: fetch the page before it (back to the coin's first candle)
+    c.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+      if (r && r.from < 15) loadOlder.current();
+    });
     chart.current = c;
     return () => { c.remove(); chart.current = null; };
   }, []);
@@ -106,9 +113,37 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
     vol.current?.setData(rows.map((r) => ({ time: t(r), value: r[5], color: r[4] >= r[1] ? "rgba(52,211,153,0.35)" : "rgba(248,113,113,0.35)" })));
   };
 
+  const loadOlder = useRef<() => void>(() => {});
+  loadOlder.current = () => {
+    const rows = raw.current;
+    if (olderBusy.current || olderDone.current || rows.length < 50) return;
+    olderBusy.current = true;
+    const want = `${pool}|${tf}`;
+    fetch(`/api/chart?pool=${pool}&mint=${mint}&tf=${tf}&before=${rows[0][0]}`)
+      .then((r) => r.json())
+      .then((j) => {
+        if (key.current !== want) return; // switched coin or timeframe meanwhile
+        const all = (j.candles ?? []) as Raw[];
+        if (all.length < 1000) olderDone.current = true; // a short page means we reached the first candle
+        const first = raw.current[0]?.[0] ?? Infinity;
+        const got = all.filter((r) => r[0] < first);
+        if (!got.length) return;
+        const ts = chart.current?.timeScale();
+        const range = ts?.getVisibleLogicalRange();
+        raw.current = got.concat(raw.current);
+        draw();
+        // keep looking at the same candles while the older ones slide in on the left
+        if (ts && range) ts.setVisibleLogicalRange({ from: range.from + got.length, to: range.to + got.length });
+        bump((n) => n + 1);
+      })
+      .catch(() => {})
+      .finally(() => { olderBusy.current = false; });
+  };
+
   // load candles (and refresh each minute so the chart never drifts from CoinGecko)
   useEffect(() => {
     let dead = false;
+    olderBusy.current = false; olderDone.current = false; key.current = `${pool}|${tf}`;
     const load = (first: boolean) => {
       if (!first && touching.current) return; // never redraw under someone's finger
       if (first) setState("loading");
@@ -123,11 +158,13 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             // refresh without moving the view: keep live-built candles CoinGecko doesn't have yet,
             // and shift the visible window by however many candles were added at the end
             const prev = raw.current, lastT = fresh[fresh.length - 1][0];
-            const merged = fresh.concat(prev.filter((r) => r[0] > lastT));
+            const firstT = fresh[0][0];
+            // keep older candles loaded by scrolling back, and live-built ones CoinGecko doesn't have yet
+            const merged = prev.filter((r) => r[0] < firstT).concat(fresh, prev.filter((r) => r[0] > lastT));
             // the newest CoinGecko candle can lag the live trades we already folded in: keep the wider high/low and our latest close
             const mine = prev.find((r) => r[0] === lastT);
             if (mine) {
-              const i = fresh.length - 1, cg = merged[i];
+              const i = merged.findIndex((r) => r[0] === lastT), cg = merged[i];
               merged[i] = [lastT, cg[1], Math.max(cg[2], mine[2]), Math.min(cg[3], mine[3]), mine[4], Math.max(cg[5], mine[5])];
             }
             const ts = chart.current?.timeScale();
