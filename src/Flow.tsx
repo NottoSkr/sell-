@@ -7,7 +7,7 @@ import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, setCurrentCoin } from "./WalletRecord";
-import { useInsights, AllTimeTraders, Holders } from "./Insights";
+import { useInsights, AllTimeTraders, Holders, useLiveHolders } from "./Insights";
 import { findLinked, linkedText, verdict } from "./edge";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
@@ -279,13 +279,14 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   // money and price disagree? say so plainly
   // quick read: possibly linked wallets + one-line verdict
   const linked = useMemo(() => findLinked(trades, priceNow), [trades, priceNow]);
+  const liveHolders = useLiveHolders(mint, meta?.pool);
   const quick = useMemo(() => verdict({
     windows: stats,
     ageMs: meta?.launched ? Date.now() - meta.launched : null,
-    top10Pct: insights.data?.holders?.top10Pct ?? null,
+    top10Pct: liveHolders?.top10Pct ?? insights.data?.holders?.top10Pct ?? null, // same number as the Holders tab
     holders7d: insights.data?.holdersChart?.change7d ?? null,
     linked,
-  }), [stats, meta?.launched, insights.data, linked]);
+  }), [stats, meta?.launched, insights.data, linked, liveHolders?.top10Pct]);
   const [showLinked, setShowLinked] = useState(false);
 
   const alert = useMemo(() => {
@@ -485,7 +486,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {span === "sellers" && <WalletList title="Biggest sellers (24h)" rows={sellers} Tag={Tag} />}
         </div>
       )}
-      {view === "holders" && <Holders data={insights.data} failed={insights.failed} mint={mint} pool={meta.pool} priceNow={priceNow} />}
+      {view === "holders" && <Holders data={insights.data} failed={insights.failed} live={liveHolders} priceNow={priceNow} />}
       {view === "trades" && (
         <div className="space-y-3">
           <Seg value={feed} onChange={setFeed} options={[["live", live ? "Live •" : "Latest"], ["big", "Biggest"]]} />

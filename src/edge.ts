@@ -7,7 +7,7 @@ type Win = { k: string; net: number; buyers: number; sellers: number; n: number;
 const money = (n: number) => {
   const a = Math.abs(n);
   const s = a >= 1e6 ? `$${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `$${(a / 1e3).toFixed(1)}K` : `$${a.toFixed(0)}`;
-  return n < 0 ? `−${s}` : s;
+  return n < 0 ? `−\u2060${s}` : s; // word joiner: never split "−" from the amount
 };
 const ago = (ms: number) => (ms < 60e3 ? "just now" : ms < 3600e3 ? `${Math.round(ms / 60e3)} min ago` : `${(ms / 3600e3).toFixed(1)}h ago`);
 
@@ -112,7 +112,7 @@ export function verdict(o: {
   }
   const h1 = o.windows.find((w) => w.k === "1h");
   if (h1 && h1.n >= 10) {
-    if (h1.net > 0 && h1.buyers >= h1.sellers) good.push(`More buying than selling in the last hour (+${money(h1.net)}).`);
+    if (h1.net > 0 && h1.buyers >= h1.sellers) good.push(`More buying than selling in the last hour (+\u2060${money(h1.net)}).`);
     else if (h1.net < 0) bad.push(`Sellers outweigh buyers in the last hour (${money(h1.net)}).`);
     else info.push(`Buying and selling about even in the last hour.`);
   }
