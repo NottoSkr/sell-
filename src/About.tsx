@@ -6,6 +6,8 @@ type AboutData = {
   categories: string[]; holders: number | null; top10: number | null; devPct: number | null; dev: string | null;
   mintAuthority: string | null; freezeAuthority: string | null; honeypot: string | null;
   score: number | null; verified: boolean; launchpad: { pct: number | null; done: boolean } | null;
+  pump?: { holderRewards: boolean; cashback: boolean; mayhem: boolean } | null;
+  pairedWith?: { mint: string; symbol: string } | null;
 };
 
 const cache = new Map<string, AboutData>();
@@ -89,6 +91,9 @@ export default function About({ mint, mcap, launched }: { mint: string; mcap: nu
         {d.devPct != null && <Fact k="Creator holds" v={`${d.devPct.toFixed(1)}%`} tone={d.devPct >= 10 ? "bad" : d.devPct >= 5 ? "warn" : undefined} />}
         <Fact k="Can mint more" v={mintA.v} tone={mintA.tone} />
         <Fact k="Can freeze wallets" v={freezeA.v} tone={freezeA.tone} />
+        {d.pairedWith && <Fact k="Paired with" v={d.pairedWith.symbol === "SOL" || d.pairedWith.symbol === "USDC" ? d.pairedWith.symbol : `$${d.pairedWith.symbol}`} />}
+        {d.pump && <Fact k="Holder rewards" v={d.pump.holderRewards ? `On · paid in ${d.pairedWith?.symbol ?? "SOL"}` : "Off"} tone={d.pump.holderRewards ? "good" : undefined} />}
+        {d.pump?.cashback && <Fact k="Cashback coin" v="Yes · traders earn back fees" />}
         {d.launchpad && <Fact k="Bonding curve" v={d.launchpad.done ? "Graduated ✓" : `${(d.launchpad.pct ?? 0).toFixed(0)}% filled`} tone={d.launchpad.done ? "good" : "warn"} />}
         {d.score != null && <Fact k="GeckoTerminal score" v={`${d.score.toFixed(0)} / 100`} />}
         {launched != null && <Fact k="Oldest pool" v={new Date(launched).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} />}
