@@ -2,7 +2,7 @@ import WAvatar from "./WAvatar";
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
-import { nameOf } from "./names";
+import { nameOf, useX } from "./names";
 import { toggleWatch, useWatched } from "./watchlist";
 
 // A wallet's track record, built from the trades coinfyi has saved.
@@ -104,6 +104,7 @@ export default function WalletRecord() {
   }, [w, reload]);
   useEffect(() => setWatchNote(""), [w]);
 
+  const xh = useX(w);
   if (!w) return null;
   const kol = KOLS[w];
   const name = kol ? null : nameHint.get(w) ?? data?.label ?? nameOf(w) ?? null; // e.g. a known trader named by CoinGecko
@@ -120,9 +121,9 @@ export default function WalletRecord() {
               <WAvatar w={w} size={32} />
               <div className="truncate font-display text-2xl font-bold">{kol ? kol.name : name ? name : short(w)}</div>
             </div>
-            {name && <div className="text-[11px] text-zinc-500">Name from CoinGecko’s trader list</div>}
+            {!kol && xh && <div className="text-[11px] text-zinc-500">X account linked on their pump.fun profile</div>}
             <div className="text-xs text-zinc-500">
-              {kol?.x && <a className="mr-2 text-amber-200 underline" href={`https://x.com/${kol.x}`} target="_blank" rel="noreferrer">@{kol.x}</a>}
+              {xh && <a className="mr-2 text-amber-200 underline" href={`https://x.com/${xh}`} target="_blank" rel="noreferrer">@{xh}</a>}
               <a className="font-mono underline" href={`https://solscan.io/account/${w}`} target="_blank" rel="noreferrer">{short(w)} on Solscan</a>
             </div>
           </div>

@@ -66,6 +66,7 @@ export function setup() {
     await sql.query(`CREATE TABLE IF NOT EXISTS wallet_pfp (
       wallet text PRIMARY KEY,
       url text NOT NULL,
+      x text,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
     // who sent each wallet its first SOL — never changes, so it's saved for good
@@ -247,21 +248,21 @@ export async function savedTrades(mint: string, from: number, to: number, limit 
   return r.map((x) => ({ t: new Date(x.at).getTime(), k: x.side === "b" ? "b" : "s", usd: Number(x.usd), w: x.wallet, tx: x.tx, p: x.price == null ? null : Number(x.price) }));
 }
 
-export async function pfpsOf(wallets: string[]): Promise<Map<string, { url: string; at: number }>> {
-  const out = new Map<string, { url: string; at: number }>();
+export async function pfpsOf(wallets: string[]): Promise<Map<string, { url: string; x: string | null; at: number }>> {
+  const out = new Map<string, { url: string; x: string | null; at: number }>();
   if (!sql || !wallets.length) return out;
   await setup();
-  const r: any[] = await sql.query(`SELECT wallet, url, updated_at FROM wallet_pfp WHERE wallet = ANY($1::text[])`, [wallets]).catch(() => []);
-  for (const x of r) out.set(x.wallet, { url: x.url, at: new Date(x.updated_at).getTime() });
+  const r: any[] = await sql.query(`SELECT wallet, url, x, updated_at FROM wallet_pfp WHERE wallet = ANY($1::text[])`, [wallets]).catch(() => []);
+  for (const x of r) out.set(x.wallet, { url: x.url, x: x.x ?? null, at: new Date(x.updated_at).getTime() });
   return out;
 }
 
-export async function savePfps(rows: { wallet: string; url: string }[]) {
+export async function savePfps(rows: { wallet: string; url: string; x: string | null }[]) {
   if (!sql || !rows.length) return;
   await setup();
   await sql.query(
-    `INSERT INTO wallet_pfp (wallet, url) SELECT w, u FROM unnest($1::text[], $2::text[]) AS x(w, u)
-     ON CONFLICT (wallet) DO UPDATE SET url = EXCLUDED.url, updated_at = now()`,
-    [rows.map((r) => r.wallet), rows.map((r) => r.url.slice(0, 400))],
+    `INSERT INTO wallet_pfp (wallet, url, x) SELECT w, u, h FROM unnest($1::text[], $2::text[], $3::text[]) AS t(w, u, h)
+     ON CONFLICT (wallet) DO UPDATE SET url = EXCLUDED.url, x = EXCLUDED.x, updated_at = now()`,
+    [rows.map((r) => r.wallet), rows.map((r) => r.url.slice(0, 400)), rows.map((r) => r.x)],
   );
 }

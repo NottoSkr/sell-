@@ -6,6 +6,7 @@ import { KOLS } from "./kols";
 
 const known = new Map<string, string | null>();
 const pics = new Map<string, string | null>();
+const xs = new Map<string, string | null>();
 const asked = new Set<string>();
 const waiting = new Set<string>();
 const subs = new Set<() => void>();
@@ -18,8 +19,8 @@ function flush() {
   if (waiting.size) timer = setTimeout(flush, 60);
   if (!batch.length) return;
   fetch(`/api/names?w=${batch.join(",")}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
-    .then((j: { names?: Record<string, string>; pfps?: Record<string, string> }) => {
-      for (const w of batch) { known.set(w, j.names?.[w] ?? null); pics.set(w, j.pfps?.[w] ?? null); }
+    .then((j: { names?: Record<string, string>; pfps?: Record<string, string>; xs?: Record<string, string> }) => {
+      for (const w of batch) { known.set(w, j.names?.[w] ?? null); pics.set(w, j.pfps?.[w] ?? null); xs.set(w, j.xs?.[w] ?? null); }
       subs.forEach((f) => f());
     });
 }
@@ -28,10 +29,15 @@ export function nameOf(w: string): string | null {
   return KOLS[w]?.name ?? known.get(w) ?? null;
 }
 
+// X handle: hand-checked list first, else the one linked on their pump.fun profile
+export function xOf(w: string): string | null {
+  return KOLS[w]?.x ?? xs.get(w) ?? null;
+}
+
 export function pfpOf(w: string): string | null {
   const p = pics.get(w);
   if (p) return p;
-  const x = KOLS[w]?.x;
+  const x = xOf(w);
   return x && pics.has(w) ? `https://unavatar.io/x/${x}?fallback=false` : null;
 }
 
@@ -58,4 +64,9 @@ export function useName(w: string): string | null {
 export function usePfp(w: string): string | null {
   useLookup(w);
   return pfpOf(w);
+}
+
+export function useX(w: string): string | null {
+  useLookup(w);
+  return xOf(w);
 }
