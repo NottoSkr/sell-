@@ -67,8 +67,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.05 } },
       // can't drag past the first or last candle, so the chart never ends up on empty space
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
-      // dragging the price axis used to squash the chart and switch off auto-fit; only the time axis can be dragged now
-      handleScale: { axisPressedMouseMove: { time: true, price: false }, axisDoubleClickReset: true },
+      // drag the price side up/down to stretch or squash the candles, drag the time axis to zoom; double-tap an axis resets it
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: true, pinch: true, mouseWheel: true },
       // swiping up/down over the chart scrolls the page instead of dragging the chart sideways
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
