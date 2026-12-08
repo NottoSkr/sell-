@@ -177,6 +177,9 @@ function holderTags(rows: LiveHolders["rows"], trades: Trade[], launched: number
     let net = 0;
     for (const t of trades) { if (t.t < now - 3600e3) break; if (t.w === r.w) net += t.k === "b" ? t.usd : -t.usd; }
     if (Math.abs(net) >= 50) tags.push(net > 0 ? { text: `buying +${money(net)} last hour`, tone: "good" } : { text: `selling ${money(net)} last hour`, tone: "bad" });
+    // conviction: underwater on this coin (CoinGecko) but still buying more right now
+    const pp = r.pnl, totPnl = pp && (pp.unreal != null || pp.real != null) ? (pp.unreal ?? 0) + (pp.real ?? 0) : null;
+    if (totPnl != null && totPnl <= -1 && net >= 50) tags.unshift({ text: "down, still buying", tone: "info" });
     // their trading on this coin (CoinGecko)
     const p = r.pnl;
     if (p) {
