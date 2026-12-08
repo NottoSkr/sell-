@@ -86,7 +86,6 @@ export default function About({ mint, mcap, launched }: { mint: string; mcap: nu
       <div className="grid grid-cols-2 gap-2">
         {mcap != null && <Fact k="Market cap" v={mcap >= 1e6 ? `$${(mcap / 1e6).toFixed(2)}M` : `$${(mcap / 1e3).toFixed(1)}K`} />}
         {d.holders != null && <Fact k="Holders" v={d.holders.toLocaleString()} />}
-        {d.top10 != null && <Fact k="Top 10 hold" v={`${d.top10.toFixed(1)}%`} tone={d.top10 >= 50 ? "bad" : d.top10 >= 30 ? "warn" : "good"} />}
         {d.devPct != null && <Fact k="Creator holds" v={`${d.devPct.toFixed(1)}%`} tone={d.devPct >= 10 ? "bad" : d.devPct >= 5 ? "warn" : undefined} />}
         <Fact k="Can mint more" v={mintA.v} tone={mintA.tone} />
         <Fact k="Can freeze wallets" v={freezeA.v} tone={freezeA.tone} />
