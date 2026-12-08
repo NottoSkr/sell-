@@ -19,8 +19,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const tf = TF[String(req.query.tf ?? "15m")];
   if (!B58.test(pool) || !B58.test(mint) || !tf) return res.status(400).json({ error: "Bad request" });
   try {
-    const j: any = await cg(`/pools/${pool}/ohlcv/${tf.path}?aggregate=${tf.agg}&limit=1000&currency=usd&token=${mint}`);
-    const rows: number[][] = (j?.data?.attributes?.ohlcv_list ?? [])
+    // `since` = when the coin launched (ms). For a young coin, keep paging back (up to 4 × 1000 candles)
+    // so the chart reaches its very first candle.
+    const since = Math.floor((Number(req.query.since) || 0) / 1000);
+    const base = `/pools/${pool}/ohlcv/${tf.path}?aggregate=${tf.agg}&limit=1000&currency=usd&token=${mint}`;
+    let list: unknown[][] = [];
+    let before = 0;
+    for (let page = 0; page < 4; page++) {
+      const j: any = await cg(base + (before ? `&before_timestamp=${before}` : ""));
+      const got: unknown[][] = j?.data?.attributes?.ohlcv_list ?? [];
+      list = list.concat(got);
+      if (got.length < 1000 || !since) break;
+      const oldest = Math.min(...got.map((r) => Number(r[0])));
+      if (!(oldest > since) || oldest === before) break;
+      before = oldest;
+    }
+    const rows: number[][] = list
       .map((r: unknown[]) => r.map(Number))
       .filter((r: number[]) => r.length >= 6 && r.every(Number.isFinite))
       .sort((a: number[], b: number[]) => a[0] - b[0]);
