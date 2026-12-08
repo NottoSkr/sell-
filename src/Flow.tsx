@@ -8,7 +8,7 @@ import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, setCurrentCoin } from "./WalletRecord";
-import { useInsights, AllTimeTraders, Holders, useLiveHolders } from "./Insights";
+import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
 import { findLinked, linkedText, verdict } from "./edge";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
@@ -282,6 +282,13 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   // money and price disagree? say so plainly
   // quick read: possibly linked wallets + one-line verdict
   const linked = useMemo(() => findLinked(trades, priceNow), [trades, priceNow]);
+  // Mobula's per-coin labels for the linked group — a second, independent read on "is this a bundle?"
+  const linkedLabels = useHolderLabels(linked?.wallets.slice(0, 100) ?? [], mint);
+  const linkedFlags = useMemo(() => {
+    const n = (l: string) => (linked?.wallets ?? []).filter((w) => linkedLabels[w]?.labels.includes(l)).length;
+    return [["bundler", "bundlers"], ["insider", "insiders"], ["sniper", "snipers"], ["freshTrader", "fresh wallets"]]
+      .map(([k, word]) => [n(k), word] as const).filter(([c]) => c > 0);
+  }, [linked, linkedLabels]);
   const liveHolders = useLiveHolders(mint, meta?.pool);
   const quick = useMemo(() => verdict({
     windows: stats,
@@ -427,6 +434,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                 <p className="text-sm text-zinc-100">{t.head}</p>
                 <p className="num mt-1 text-xs text-zinc-400">{t.money}</p>
                 <p className={`mt-1 text-sm font-semibold ${hot ? "text-red-300" : linked.status === "buying" ? "text-amber-200" : "text-zinc-300"}`}>{t.now}</p>
+                {linkedFlags.length > 0 && (
+                  <p className="mt-1 text-sm text-red-200">Mobula flags {linkedFlags.map(([c, word]) => `${c} as ${word}`).join(", ")}.</p>
+                )}
                 <button onClick={() => setShowLinked(!showLinked)}
                   className="mt-2 rounded-full bg-white/[0.05] px-3 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
                   {showLinked ? "Hide wallets ⌃" : `Show the ${linked.wallets.length} wallets ⌄`}
@@ -436,13 +446,17 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                     {linked.wallets.map((w) => (
                       <button key={w} onClick={() => openWallet(w)}
                         className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[13px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
-                        <WName w={w} /><span className="text-zinc-500">›</span>
+                        <WName w={w} />
+                        {(linkedLabels[w]?.labels ?? []).slice(0, 2).map((l) => { const g = labelTag(l); return (
+                          <span key={l} className={`rounded px-1 font-sans text-[10px] font-semibold ${g.tone === "bad" ? "bg-red-400/15 text-red-300" : g.tone === "warn" ? "bg-amber-400/15 text-amber-200" : g.tone === "good" ? "bg-emerald-400/15 text-emerald-300" : "bg-white/[0.06] text-zinc-400"}`}>{g.text}</span>
+                        ); })}
+                        <span className="text-zinc-500">›</span>
                       </button>
                     ))}
                   </div>
                 )}
                 <FundCheck wallets={linked.wallets} />
-                <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.</p>
+                <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.{linkedFlags.length > 0 && " Wallet labels: Mobula’s estimates, not proof."}</p>
               </div>
             );
           })()}
