@@ -46,4 +46,10 @@ export const KOLS: Record<string, Kol> = {
   "HveMzMSPhUk8JZjV7Vaw8KzujUpbMDyCrbxmJVMBKW1M": { name: "DrZ11", x: "akamellow01", pfp: "https://socialimages.pump.fun/profile-images/6f3a6f83-6a43-4186-aaa0-1ba3de2e169b/e59ab2e4-5a2f-43ce-84a1-3a2ed7a84b73" },
   "D4CSsDUsaDXYmsn2kjds9mvdy6yP9B8tQ4Ns5NNRnXkv": { name: "Goodcallouts", pfp: "https://socialimages.pump.fun/profile-images/fc596400-029e-445e-a725-c1a72f4e6b9a/d07defa2-45ea-4c0e-9d14-d4094aa1c59e" },
   "pXGQ6J2ziRCvmYSLTT55FASf2jSHeCD6gju5xka31yV": { name: "daddychilllll", pfp: "https://socialimages.pump.fun/profile-images/pXGQ6J2ziRCvmYSLTT55FASf2jSHeCD6gju5xka31yV/feb8eda8-a1da-48fd-9cf5-4d33349a0761.gif" },
+  "5dRVhBXDi75sLKHF5LaGH1JHFroJQ9brTXL9LJBD6zk5": { name: "Not_Lemmy", x: "lemmy_cooke", pfp: "https://socialimages.pump.fun/profile-images/2be2d150-8175-4d9b-af69-4ba9ef172461/28a35bee-643e-4654-8023-e8b3a41b4303" },
+  "DQMqCjCiRS8BAkZ2xrJ7QJPqUjoHnRDoPtcXMiEPtSus": { name: "AestheticGoat", x: "_aestheticgoat", pfp: "https://socialimages.pump.fun/profile-images/4e635ab5-cbfc-4363-af00-ae655e9875bb/7feaf1b0-6835-40f4-b78f-b17ffcf284de" },
+  "HuSJyFDPyKWJsJHYtQYEAkZ9iQvtzimokeSWSc7vVFQj": { name: "RoaringTitty", pfp: "https://socialimages.pump.fun/profile-images/87559212-f66a-4f37-b4d3-4f1379df02d8/071e057e-cbdf-4767-9e1f-48981f370cf9" },
+  "6x4w7SNJSpoHDA3maeArC6dLAEoVRThkg2KvM1jh17x": { name: "Carrot", x: "LilCryptoCarrot", pfp: "https://socialimages.pump.fun/profile-images/e260c537-4e09-4639-b981-81a284ca0132/c0a4da3c-75e5-41f3-9aec-920a96ab85d7" },
+  "9AuXdoT8drkWXZ6FKhjSes5GzuYhx4MfQD9bNYeUjUcr": { name: "PressingProfits", pfp: "https://socialimages.pump.fun/profile-images/12ddba1d-7d08-494b-b92d-b4959142676b/3f88b085-abd2-4b47-b822-b2320091024e" },
+  "4BYjXY3RS1wKVo89g9rJQF76TWiwVxZBHRhdzCed563R": { name: "The_Ginger", x: "BxYourselfx", pfp: "https://socialimages.pump.fun/profile-images/76b5309d-c1a5-48e5-9e66-51263a9a9f50/a4b62c87-01dc-4e44-b76c-1fc7a3828474" },
 };
