@@ -67,7 +67,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.05 } },
       // can't drag past the first or last candle, so the chart never ends up on empty space
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
-      handleScale: { axisPressedMouseMove: true },
+      // dragging the price axis used to squash the chart and switch off auto-fit; only the time axis can be dragged now
+      handleScale: { axisPressedMouseMove: { time: true, price: false }, axisDoubleClickReset: true },
       // swiping up/down over the chart scrolls the page instead of dragging the chart sideways
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
@@ -252,7 +253,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ))}
           </div>
         )}
-        <button onClick={() => chart.current?.timeScale().fitContent()} className={`${pill(false)} ml-auto`} aria-label="Show the whole chart">⟲ All</button>
+        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the whole chart">⟲ All</button>
         {!big && <button onClick={() => onBig(true)} className={pill(false)} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
       </div>
     </div>
