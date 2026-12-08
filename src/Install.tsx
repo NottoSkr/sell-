@@ -32,7 +32,7 @@ export default function Install() {
   return (
     <div className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-2xl bg-zinc-900/95 p-4 text-sm shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
       <div className="flex items-center gap-3">
-        <img src="/icon-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
+        <img src="/coin-192.png" alt="" className="h-11 w-11 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1">
           <div className="font-display font-bold">Add coinfyi to your home screen</div>
           <div className="text-xs text-zinc-400">
