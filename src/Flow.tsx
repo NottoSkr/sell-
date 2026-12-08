@@ -371,7 +371,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         </button>
       )}
       {meta.pool && (
-        <Chart pool={meta.pool} mint={mint} symbol={meta.symbol} image={meta.image} supply={meta.supply ?? null} big={bigChart} onBig={setBigChart}
+        <Chart pool={meta.pool} mint={mint} symbol={meta.symbol} image={meta.image} supply={meta.supply ?? null} launched={meta.launched ?? null} big={bigChart} onBig={setBigChart}
           tick={trades[0]?.p ? { t: trades[0].t, p: trades[0].p, usd: trades[0].usd } : null} />
       )}
 

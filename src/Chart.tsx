@@ -34,8 +34,8 @@ const fmtPx = (v: number) => {
   return `$${v.toFixed(digits)}`;
 };
 
-export default function Chart({ pool, mint, symbol, image, supply, tick, big, onBig }: {
-  pool: string; mint: string; symbol: string; image: string | null; supply: number | null; tick: Tick | null; big: boolean; onBig: (v: boolean) => void;
+export default function Chart({ pool, mint, symbol, image, supply, launched, tick, big, onBig }: {
+  pool: string; mint: string; symbol: string; image: string | null; supply: number | null; launched: number | null; tick: Tick | null; big: boolean; onBig: (v: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -53,6 +53,7 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
   const useMcap = unit === "mcap" && !!supply;
   const k = useMcap ? supply! : 1;
   const sec = TFS.find(([x]) => x === tf)![1];
+  const young = launched != null && Date.now() - launched <= 30 * 864e5;
 
   // build the chart once
   useEffect(() => {
@@ -106,7 +107,7 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
     let dead = false;
     const load = (first: boolean) => {
       if (first) setState("loading");
-      fetch(`/api/chart?pool=${pool}&mint=${mint}&tf=${tf}`)
+      fetch(`/api/chart?pool=${pool}&mint=${mint}&tf=${tf}${young ? `&since=${launched}` : ""}`)
         .then((r) => r.json())
         .then((j) => {
           if (dead) return;
@@ -119,7 +120,8 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
             const n = raw.current.length, ts = chart.current?.timeScale();
             if (!ts) return;
             ts.fitContent();
-            if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
+            // coins up to 30 days old open on their whole life; older coins on the most recent ~150 candles
+            if (!young && n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
           });
           setState("ok");
         })
