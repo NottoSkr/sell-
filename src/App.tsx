@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import CoinFlip from "./CoinFlip";
 import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
@@ -360,7 +361,7 @@ export default function App() {
 
             {!bags && !loading && <Guide />}
 
-            {loading && <div className="mt-6 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="h-[72px] animate-pulse rounded-2xl bg-white/[0.03]" />)}</div>}
+            {loading && <CoinFlip label="Checking your bags…" />}
 
             {bags && (
               <section className="mt-6 space-y-3">
