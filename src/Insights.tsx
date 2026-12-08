@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { fmtPx } from "./Chart";
+import { isExchange, type Funder } from "./FundCheck";
+import type { Trade } from "./edge";
 import { openWallet } from "./WalletRecord";
 import WName from "./WName";
 import { nameOf } from "./names";
@@ -91,7 +94,79 @@ function Spark({ series }: { series: [number, number][] }) {
   return <svg viewBox={`0 0 ${W} ${H}`} className="h-8 w-28" aria-hidden><polyline points={pts} fill="none" stroke={up ? "#34d399" : "#f87171"} strokeWidth="2" strokeLinejoin="round" /></svg>;
 }
 
-type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null }[] };
+type HolderPnl = { avgBuy: number | null; buys: number | null; sells: number | null; unreal: number | null; real: number | null };
+type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null; pnl?: HolderPnl | null }[] };
+
+type Tag = { text: string; tone: "good" | "bad" | "warn" | "info" | "muted" };
+const TAG: Record<Tag["tone"], string> = {
+  good: "bg-emerald-400/10 text-emerald-300 ring-emerald-400/20",
+  bad: "bg-red-400/10 text-red-300 ring-red-400/20",
+  warn: "bg-amber-300/10 text-amber-200 ring-amber-300/25",
+  info: "bg-sky-400/10 text-sky-300 ring-sky-400/20",
+  muted: "bg-white/[0.04] text-zinc-400 ring-white/10",
+};
+const ago = (ms: number) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1e3))}s` : ms < 3600e3 ? `${Math.round(ms / 60e3)}m` : `${(ms / 3600e3).toFixed(1)}h`);
+
+// Who funded each top holder (cached server-side). Only asked once per set of wallets.
+function useHolderFunders(ws: string[]) {
+  const key = [...ws].sort().join(",");
+  const [data, setData] = useState<Record<string, Funder>>({});
+  useEffect(() => {
+    if (!key) return;
+    let dead = false;
+    fetch(`/api/funders?w=${key}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j?.funders) setData(j.funders); }).catch(() => {});
+    return () => { dead = true; };
+  }, [key]);
+  return data;
+}
+
+// The juicy bits for each top holder, from CoinGecko (their trading on this coin) and our own trades/funders.
+function holderTags(rows: LiveHolders["rows"], trades: Trade[], launched: number | null, dev: string | null, funders: Record<string, Funder>) {
+  const now = Date.now();
+  const oldest = trades.length ? trades[trades.length - 1].t : Infinity;
+  const fromLaunch = launched != null && oldest <= launched + 10 * 60e3; // we have the coin's first 10 minutes of trades
+  const rankOf = new Map(rows.map((r) => [r.w, r.rank]));
+  // holders that got their first SOL from the same (non-exchange) wallet
+  const byFunder = new Map<string, string[]>();
+  for (const r of rows) {
+    const f = funders[r.w];
+    if (r.label === "LP" || !f?.funder || f.funder === r.w || isExchange(f)) continue;
+    byFunder.set(f.funder, [...(byFunder.get(f.funder) ?? []), r.w]);
+  }
+  const out = new Map<string, Tag[]>();
+  for (const r of rows) {
+    const tags: Tag[] = [];
+    if (r.label === "LP") { out.set(r.w, tags); continue; }
+    if (dev && r.w === dev) tags.push({ text: "creator", tone: "bad" });
+    // linked: same funder as another top holder, or funded by one of them
+    const f = funders[r.w]?.funder;
+    const mates = f ? (byFunder.get(f) ?? []).filter((x) => x !== r.w) : [];
+    if (mates.length) tags.push({ text: `same funder as ${mates.map((x) => `#${rankOf.get(x)}`).join(", ")}`, tone: "warn" });
+    else if (f && rankOf.has(f) && f !== r.w) tags.push({ text: `funded by #${rankOf.get(f)}`, tone: "warn" });
+    // early buyer (only when we have trades back to launch)
+    if (fromLaunch && launched != null) {
+      let first = Infinity;
+      for (const t of trades) if (t.w === r.w && t.k === "b" && t.t < first) first = t.t;
+      if (first !== Infinity && first - launched <= 10 * 60e3) tags.push({ text: `bought ${ago(first - launched)} after launch`, tone: "warn" });
+    }
+    // buying or selling right now
+    let net = 0;
+    for (const t of trades) { if (t.t < now - 3600e3) break; if (t.w === r.w) net += t.k === "b" ? t.usd : -t.usd; }
+    if (Math.abs(net) >= 50) tags.push(net > 0 ? { text: `buying +${money(net)} last hour`, tone: "good" } : { text: `selling ${money(net)} last hour`, tone: "bad" });
+    // their trading on this coin (CoinGecko)
+    const p = r.pnl;
+    if (p) {
+      if (p.avgBuy != null && p.avgBuy > 0) tags.push({ text: `in at ${fmtPx(p.avgBuy)}`, tone: "muted" });
+      if (p.unreal != null || p.real != null) {
+        const tot = (p.unreal ?? 0) + (p.real ?? 0);
+        if (Math.abs(tot) >= 1) tags.push({ text: `${tot >= 0 ? "up" : "down"} ${money(Math.abs(tot))}`, tone: tot >= 0 ? "good" : "bad" });
+      }
+      if (p.sells != null) tags.push(p.sells > 0 ? { text: `sold ${p.sells}×`, tone: "muted" } : { text: "hasn’t sold", tone: "info" });
+    }
+    out.set(r.w, tags);
+  }
+  return out;
+}
 
 // top 10 straight from the chain, refreshed every 20s while the Holders section is open
 export function useLiveHolders(mint: string, pool: string | null | undefined) {
@@ -107,7 +182,13 @@ export function useLiveHolders(mint: string, pool: string | null | undefined) {
 }
 
 // `live` comes from the coin page (one poll shared with the Quick read, so both show the same top-10 number)
-export function Holders({ data, failed, live, priceNow }: { data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null }) {
+export function Holders({ data, failed, live, priceNow, trades, launched, dev }: {
+  data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null;
+  trades: Trade[]; launched: number | null; dev: string | null;
+}) {
+  const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
+  const funders = useHolderFunders(ownerList);
+  const tags = useMemo(() => holderTags(live?.rows ?? [], trades, launched, dev, funders), [live, trades, launched, dev, funders]);
   if (!live && (failed || (data && !data.holders && !data.holdersChart))) return <p className="py-2 text-sm text-zinc-500">Holder data isn’t available for this coin right now.</p>;
   if (!data && !live) return <Loading />;
   const c = data?.holdersChart ?? null;
@@ -146,6 +227,11 @@ export function Holders({ data, failed, live, priceNow }: { data: Insights | nul
             <div className="min-w-0 space-y-1">
               <WalletBtn w={r.w} label={r.label} />
               <div className="h-1 w-28 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-emerald-400/80" style={{ width: `${Math.min(100, r.pct)}%` }} /></div>
+              {!!tags.get(r.w)?.length && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {tags.get(r.w)!.map((t) => <span key={t.text} className={`num rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${TAG[t.tone]}`}>{t.text}</span>)}
+                </div>
+              )}
             </div>
           </div>
           <div className="shrink-0 text-right">
@@ -154,7 +240,7 @@ export function Holders({ data, failed, live, priceNow }: { data: Insights | nul
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count and chart: CoinGecko. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
+      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count, chart, and each holder’s buys/sells and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
     </div>
   );
 }
