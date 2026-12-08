@@ -40,6 +40,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const candle = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const touching = useRef(false);
   const line = useRef<ISeriesApi<"Line"> | null>(null);
   const vol = useRef<ISeriesApi<"Histogram"> | null>(null);
   const raw = useRef<Raw[]>([]);
@@ -81,6 +82,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
     c.panes()[1]?.setHeight(64);
     c.subscribeCrosshairMove((p) => {
       const t = p.time as number | undefined;
+      touching.current = t != null;
       setHover(t == null ? null : raw.current.find((r) => r[0] === t) ?? null);
     });
     chart.current = c;
@@ -106,14 +108,43 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   useEffect(() => {
     let dead = false;
     const load = (first: boolean) => {
+      if (!first && touching.current) return; // never redraw under someone's finger
       if (first) setState("loading");
       fetch(`/api/chart?pool=${pool}&mint=${mint}&tf=${tf}${young ? `&since=${launched}` : ""}`)
         .then((r) => r.json())
         .then((j) => {
           if (dead) return;
-          raw.current = (j.candles ?? []) as Raw[];
-          if (!raw.current.length) return setState(first ? "empty" : "ok");
-          draw();
+          const fresh = (j.candles ?? []) as Raw[];
+          if (!fresh.length) { if (first) { raw.current = []; setState("empty"); } return; }
+          if (first) { raw.current = fresh; draw(); }
+          else {
+            // refresh without moving the view: keep live-built candles CoinGecko doesn't have yet,
+            // and shift the visible window by however many candles were added at the end
+            const prev = raw.current, lastT = fresh[fresh.length - 1][0];
+            const merged = fresh.concat(prev.filter((r) => r[0] > lastT));
+            // the newest CoinGecko candle can lag the live trades we already folded in: keep the wider high/low and our latest close
+            const mine = prev.find((r) => r[0] === lastT);
+            if (mine) {
+              const i = fresh.length - 1, cg = merged[i];
+              merged[i] = [lastT, cg[1], Math.max(cg[2], mine[2]), Math.min(cg[3], mine[3]), mine[4], Math.max(cg[5], mine[5])];
+            }
+            const ts = chart.current?.timeScale();
+            const range = ts?.getVisibleLogicalRange();
+            const times = ts?.getVisibleRange();
+            const atEnd = !range || range.to >= prev.length - 2;
+            raw.current = merged;
+            draw();
+            if (ts && range) {
+              if (atEnd) {
+                // watching the latest candles: keep the same zoom and stay pinned to the right edge
+                const off = range.to - (prev.length - 1), width = range.to - range.from, to = merged.length - 1 + off;
+                ts.setVisibleLogicalRange({ from: to - width, to });
+              } else if (times) {
+                // scrolled back in history: keep exactly the same stretch of time on screen
+                ts.setVisibleRange(times);
+              }
+            }
+          }
           bump((n) => n + 1);
           // open on the most recent ~150 candles (readable on a phone); "All" shows everything
           if (first) requestAnimationFrame(() => {
