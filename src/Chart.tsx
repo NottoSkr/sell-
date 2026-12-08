@@ -69,8 +69,9 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
       // drag the price side up/down to stretch or squash the candles, drag the time axis to zoom; double-tap an axis resets it
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: true, pinch: true, mouseWheel: true },
-      // swiping up/down over the chart scrolls the page instead of dragging the chart sideways
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
+      // the chart owns touches inside it (like pump.fun/TradingView): this is what lets a finger drag the price side
+      // to stretch/squash. To scroll the page, swipe outside the chart.
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
     });
     candle.current = c.addSeries(CandlestickSeries, {
       upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
