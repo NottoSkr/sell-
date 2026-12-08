@@ -1,7 +1,6 @@
 // GET /api/about?mint=<token> — what the coin says about itself, plus safety basics (CoinGecko onchain token info).
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num } from "./_lib/cg.js";
-import { pumpCoin } from "./_lib/pumpcurve.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 async function rpc(method: string, params: unknown) {
@@ -33,9 +32,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mint = String(req.query.mint ?? "");
   if (!B58.test(mint)) return res.status(400).json({ error: "Bad token address" });
   try {
-    const [j, pump]: [any, Awaited<ReturnType<typeof pumpCoin>>] = await Promise.all([
+    const [j, pump]: [any, { holderRewards: boolean; cashback: boolean; mayhem: boolean; quoteMint: string | null } | null] = await Promise.all([
       cg(`/tokens/${mint}/info`),
-      pumpCoin(mint, rpc).catch(() => null),
+      // loaded lazily so a problem in it can never take the whole About endpoint down
+      import("./_lib/pumpcurve.js").then((m) => m.pumpCoin(mint, rpc)).catch(() => null),
     ]);
     // what it's paired with: name the quote coin (SOL / USDC known, anything else asked from CoinGecko)
     const KNOWN: Record<string, string> = { So11111111111111111111111111111111111111112: "SOL", EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USDC" };
