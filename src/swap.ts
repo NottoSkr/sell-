@@ -1,4 +1,4 @@
-// Buy or sell a token with Jupiter's swap box (Jupiter Plugin), opened as a pop-up.
+// Buy or sell a token with Jupiter's swap box (Jupiter Plugin), opened as a pop-up, using our own wallet connection (walletSwap.tsx).
 // If VITE_JUP_REFERRAL is set, swaps pay a small fee (VITE_JUP_FEE_BPS, default 50 = 0.5%) to that referral account.
 declare global {
   interface Window { Jupiter?: { init: (o: Record<string, unknown>) => void } }
@@ -14,12 +14,13 @@ export const SWAP_FEE_NOTE = REF ? `Swaps by Jupiter · includes a ${(BPS / 100)
 
 export function openSwap(mint: string, side: "buy" | "sell") {
   if (!window.Jupiter) { window.open(`https://jup.ag/swap/${side === "buy" ? `SOL-${mint}` : `${mint}-SOL`}`, "_blank"); return; }
-  window.Jupiter.init({
-    displayMode: "modal",
-    formProps: {
-      initialInputMint: side === "buy" ? SOL : mint,
-      initialOutputMint: side === "buy" ? mint : SOL,
-      ...(REF ? { referralAccount: REF, referralFee: BPS } : {}),
-    },
-  });
+  const formProps = {
+    initialInputMint: side === "buy" ? SOL : mint,
+    initialOutputMint: side === "buy" ? mint : SOL,
+    ...(REF ? { referralAccount: REF, referralFee: BPS } : {}),
+  };
+  // our own wallet connection (works with the phone's wallet app), loaded on first tap
+  import("./walletSwap")
+    .then((m) => m.swapWithWallet(formProps))
+    .catch(() => window.Jupiter?.init({ displayMode: "modal", formProps }));
 }
