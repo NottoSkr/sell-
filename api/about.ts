@@ -1,6 +1,7 @@
 // GET /api/about?mint=<token> — what the coin says about itself, plus safety basics (CoinGecko onchain token info).
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num } from "./_lib/cg.js";
+import { pumpCoin } from "./_lib/pumpcurve.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 async function rpc(method: string, params: unknown) {
@@ -32,7 +33,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mint = String(req.query.mint ?? "");
   if (!B58.test(mint)) return res.status(400).json({ error: "Bad token address" });
   try {
-    const j: any = await cg(`/tokens/${mint}/info`);
+    const [j, pump]: [any, Awaited<ReturnType<typeof pumpCoin>>] = await Promise.all([
+      cg(`/tokens/${mint}/info`),
+      pumpCoin(mint, rpc).catch(() => null),
+    ]);
+    // what it's paired with: name the quote coin (SOL / USDC known, anything else asked from CoinGecko)
+    const KNOWN: Record<string, string> = { So11111111111111111111111111111111111111112: "SOL", EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USDC" };
+    let pairedWith: { mint: string; symbol: string } | null = null;
+    if (pump?.quoteMint) {
+      const sym = KNOWN[pump.quoteMint] ?? ((await cg(`/tokens/${pump.quoteMint}`).catch(() => null)) as any)?.data?.attributes?.symbol ?? null;
+      if (sym) pairedWith = { mint: pump.quoteMint, symbol: String(sym) };
+    }
     const a = j?.data?.attributes ?? {};
     const lp = a.launchpad_details ?? null;
     const dist = a.holders?.distribution_percentage ?? null;
@@ -58,6 +69,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       score: num(a.gt_score),
       verified: a.gt_verified === true,
       launchpad: lp ? { pct: num(lp.graduation_percentage), done: lp.completed === true } : null,
+      // pump.fun settings from the coin's bonding curve (null when it isn't a pump.fun coin)
+      pump: pump ? { holderRewards: pump.holderRewards, cashback: pump.cashback, mayhem: pump.mayhem } : null,
+      pairedWith,
     });
   } catch (e) {
     const msg = (e as Error).message;

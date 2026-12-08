@@ -367,6 +367,19 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         </div>
       </div>
 
+      {(about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
+        <div className="-mt-2 flex flex-wrap gap-1.5">
+          {about?.pump?.holderRewards && (
+            <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25"
+              title="Trading fees are paid out to holders several times an hour">🎁 Holder rewards · paid in {about.pairedWith?.symbol ?? "SOL"}</span>
+          )}
+          {about?.pairedWith && about.pairedWith.symbol !== "SOL" && (
+            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-300 ring-1 ring-inset ring-white/10">
+              Paired with {about.pairedWith.symbol === "USDC" ? "USDC" : `$${about.pairedWith.symbol}`}
+            </span>
+          )}
+        </div>
+      )}
       {about?.description && (
         <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
           className="-mt-1 block w-full text-left text-[13px] leading-snug text-zinc-400">
