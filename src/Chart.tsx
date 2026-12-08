@@ -62,8 +62,9 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#a1a1aa", fontFamily: "Inter, sans-serif", fontSize: 11, attributionLogo: true },
       grid: { vertLines: { color: "rgba(255,255,255,0.04)", style: LineStyle.Dotted }, horzLines: { color: "rgba(255,255,255,0.04)", style: LineStyle.Dotted } },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.22 } },
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4 },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.05 } },
+      // can't drag past the first or last candle, so the chart never ends up on empty space
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
       handleScale: { axisPressedMouseMove: true },
       // swiping up/down over the chart scrolls the page instead of dragging the chart sideways
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -74,8 +75,9 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
       autoscaleInfoProvider: noNegatives,
     });
     line.current = c.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineStyle: LineStyle.Dotted, visible: false, autoscaleInfoProvider: noNegatives });
-    vol.current = c.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
-    c.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    // volume in its own small pane under the price, so it never squeezes or pushes the price axis
+    vol.current = c.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false }, 1);
+    c.panes()[1]?.setHeight(64);
     c.subscribeCrosshairMove((p) => {
       const t = p.time as number | undefined;
       setHover(t == null ? null : raw.current.find((r) => r[0] === t) ?? null);
@@ -113,11 +115,12 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
           draw();
           bump((n) => n + 1);
           // open on the most recent ~150 candles (readable on a phone); "All" shows everything
-          if (first) {
-            const n = raw.current.length;
-            if (n > 150) chart.current?.timeScale().setVisibleLogicalRange({ from: n - 150, to: n + 3 });
-            else chart.current?.timeScale().fitContent();
-          }
+          if (first) requestAnimationFrame(() => {
+            const n = raw.current.length, ts = chart.current?.timeScale();
+            if (!ts) return;
+            ts.fitContent();
+            if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
+          });
           setState("ok");
         })
         .catch(() => { if (!dead && first) setState("error"); });
