@@ -166,31 +166,17 @@ The project does not deploy its own onchain program. Solana use is onchain data,
 
 ## Screenshots
 
-Add two to four images or GIFs under `docs/screenshots/` and replace the placeholders below. Suggested shots (captions can be used as-is):
+<p>
+<img src="docs/screenshots/01-home.png" width="200" alt="Home">
+<img src="docs/screenshots/02-coin-chart.png" width="200" alt="Coin page with chart">
+<img src="docs/screenshots/03-linked-wallets.png" width="200" alt="Linked wallets check">
+<img src="docs/screenshots/04-wallet-track-record.png" width="200" alt="Wallet track record">
+</p>
 
-**1. Watch — live tape, net flow, and a money-vs-price warning**
-
-`docs/screenshots/01-watch-tape-warning.png`
-
-> Watch view for a Solana token: net flow over 5m / 1h / 6h / 24h, a warning when buyers are up net but price is still down, and the live tape with a known KOL tagged on a trade. Data from Coingecko onchain pool trades.
-
-**2. My Bags — on-paper value vs thin-pool exits**
-
-`docs/screenshots/02-my-bags-overview.png`
-
-> A pasted Solana wallet: on-paper total, how much is stuck in thin pools, cash (SOL and stables) vs token bags, and exit verdicts (Easy exit / Sell in pieces / Exit trap). Prices and pool depth from Coingecko; holdings from Helius.
-
-**3. Bag check — exit estimate and risk flags**
-
-`docs/screenshots/03-bag-exit-risk.png`
-
-> One bag expanded: estimated impact of selling the whole bag, max size at a 5% hit, GeckoTerminal score, holders, top-10 share, 7-day liquidity added vs pulled, and risk flags (honeypot, freeze/mint authority, dev holdings). Token info and liquidity events from Coingecko.
-
-**4. Wallet track record**
-
-`docs/screenshots/04-wallet-track-record.png`
-
-> Track record opened from a wallet on the tape: profit/loss, wins, early buys, typical hold, and coin-by-coin results from trades coinfyi has saved (main pool only, since 3 Dec 2026). The footer states this is not the wallet’s full history.
+1. **Home** — paste a coin or a wallet. Recent coins and watched wallets sit one tap away.
+2. **Coin page** — price, market cap, pool age and a TradingView chart (candles or line, price or MCap). Coins 30 days old or younger open from launch.
+3. **Linked wallets** — wallets buying same-size bags within seconds of each other, then a funder check (who sent each wallet its first SOL) to show which ones really share an owner.
+4. **Wallet track record** — profit, coins won, how early it buys, how long it holds, and every coin it traded. Tap a coin to open it.
 
 ## Built during the Long Tail hackathon (1–15 Dec 2026)
 
