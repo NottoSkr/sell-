@@ -94,9 +94,10 @@ function Spark({ series }: { series: [number, number][] }) {
 type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null }[] };
 
 // top 10 straight from the chain, refreshed every 20s while the Holders section is open
-function useLiveHolders(mint: string, pool: string) {
+export function useLiveHolders(mint: string, pool: string | null | undefined) {
   const [d, setD] = useState<LiveHolders | null>(null);
   useEffect(() => {
+    if (!mint || !pool) return;
     let dead = false;
     const load = () => fetch(`/api/holders?mint=${mint}&pool=${pool}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j?.rows) setD(j); }).catch(() => {});
     load(); const id = setInterval(load, 20_000);
@@ -105,8 +106,8 @@ function useLiveHolders(mint: string, pool: string) {
   return d;
 }
 
-export function Holders({ data, failed, mint, pool, priceNow }: { data: Insights | null; failed: boolean; mint: string; pool: string; priceNow: number | null }) {
-  const live = useLiveHolders(mint, pool);
+// `live` comes from the coin page (one poll shared with the Quick read, so both show the same top-10 number)
+export function Holders({ data, failed, live, priceNow }: { data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null }) {
   if (!live && (failed || (data && !data.holders && !data.holdersChart))) return <p className="py-2 text-sm text-zinc-500">Holder data isn’t available for this coin right now.</p>;
   if (!data && !live) return <Loading />;
   const c = data?.holdersChart ?? null;
