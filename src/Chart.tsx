@@ -75,8 +75,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
       grid: { vertLines: { color: "rgba(255,255,255,0.04)", style: LineStyle.Dotted }, horzLines: { color: "rgba(255,255,255,0.04)", style: LineStyle.Dotted } },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.05 } },
-      // can't drag past the first or last candle, so the chart never ends up on empty space
-      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
+      // free scrolling both ways (like TradingView): you can drag past the first or last candle
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 6, fixLeftEdge: false, fixRightEdge: false, lockVisibleTimeRangeOnResize: true },
       // drag the price side up/down to stretch or squash the candles, drag the time axis to zoom; double-tap an axis resets it
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: true, pinch: true, mouseWheel: true },
       // the chart owns touches inside it (like pump.fun/TradingView): this is what lets a finger drag the price side
@@ -209,7 +209,9 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ts.fitContent();
             // open on the most recent ~150 candles so you can swipe right away; young coins have their whole
             // life loaded, so swiping left goes all the way to launch (⟲ Lifespan shows it all at once)
-            if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n - 1 });
+            if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n + 5 });
+            // a coin short enough to fit: show it all with a little room on both sides (so the Launch label isn't cut off)
+            else ts.setVisibleLogicalRange({ from: -6, to: n + 5 });
           });
           setState("ok");
         })
@@ -310,7 +312,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ))}
           </div>
         )}
-        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); chart.current?.timeScale().fitContent(); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
+        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); const n = raw.current.length; chart.current?.timeScale().setVisibleLogicalRange({ from: -6, to: n + 5 }); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
       </div>
     </div>
   );
