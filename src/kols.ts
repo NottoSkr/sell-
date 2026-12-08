@@ -3,7 +3,8 @@
 // Exception: entries without `x` were confirmed from the Pump.fun app directly but have no linked X,
 // so only their Pump.fun username is shown.
 // Source for every entry: https://pump.fun/profile/<wallet>. Add more the same way.
-export type Kol = { name: string; x?: string };
+// `pfp`: optional picture link (e.g. the image from their pump.fun profile, added by hand). Without it, the X avatar is used.
+export type Kol = { name: string; x?: string; pfp?: string };
 
 export const KOLS: Record<string, Kol> = {
   "6a7igBmQv8i2d6GhojijpVatGrsrMCUXKSNz4gQoDz3v": { name: "Ansem", x: "blknoiz06" },
@@ -36,4 +37,13 @@ export const KOLS: Record<string, Kol> = {
   "AAcnkt8u8NgZBAPY5eUTSSc4oeHZNfB6dXsV1yWf8YSC": { name: "CryptoGodJohn", x: "CryptoGodJohn" },
   "24L6uekgvsQRgT41DZRhahEAAVnkseTT7x4qyigC3HvH": { name: "Nexybtw", x: "Nexybtw" },
   "6DtEedWf9Wk5hA7Xth82Eq441yf5DA4aGLqaQAVfDokm": { name: "alonalon" },
+  "6hcX7fVMzeRpW3d7XhFsxYw2CuePfgSMmouZxSiNLj1U": { name: "Ataberkkkk", x: "ataberk", pfp: "https://socialimages.pump.fun/profile-images/30aafe77-0e70-4ba1-8967-76e37d84a24f/a004ac30-6056-4422-acca-1d4bf32dadbf" },
+  "AcoNeFQsTPYs7ZrH8RMWaxxGJTTQJJ4H5aTXmptaz5UK": { name: "ily", x: "ilyunow", pfp: "https://socialimages.pump.fun/profile-images/e77e7b24-34ee-4a1e-9966-3fa8c27f46e8/31e23ab5-e4ee-400f-a0fc-6757babc565d" },
+  "9qpucJgTkTVSbMPksG4fequu9STgFxr9AQmLN25MwiBV": { name: "FrostxXBT", x: "FrostxXBT", pfp: "https://socialimages.pump.fun/profile-images/19270fd5-9eda-42ea-bd94-6bb9edb381bc/d0898483-2ac0-48b1-9355-f6c06d971fc1" },
+  "9Hzn1UBizDV62psvzcCEFpXj9qoRALPeU9nmu7XrUd3F": { name: "chiefdom", pfp: "https://socialimages.pump.fun/profile-images/d7506afa-2221-4491-97ff-3afc316bfbca/6b4576d9-0427-4617-88d0-60d27a9d0121" },
+  "9mNdTGr1mw5KkFBwdBXXdYDWsHDsG6pruQFNqwuPBRxj": { name: "moneyman1104", x: "moneymancalls", pfp: "https://socialimages.pump.fun/profile-images/7821328a-b6a0-4540-b954-df65da8b80fe/f90dc0c4-416a-47f4-96f8-4c82a0163412" },
+  "3eviZ5p4H3X11yGpedXmfeRtYGbDFa14s88fuFSVjC7o": { name: "DAGHXST", pfp: "https://socialimages.pump.fun/profile-images/6067fb11-f9c2-4ebd-acf8-52cf0f7a94c6/bb203e5f-d87b-469e-ae81-9b0b6350086f" },
+  "HveMzMSPhUk8JZjV7Vaw8KzujUpbMDyCrbxmJVMBKW1M": { name: "DrZ11", x: "akamellow01", pfp: "https://socialimages.pump.fun/profile-images/6f3a6f83-6a43-4186-aaa0-1ba3de2e169b/e59ab2e4-5a2f-43ce-84a1-3a2ed7a84b73" },
+  "D4CSsDUsaDXYmsn2kjds9mvdy6yP9B8tQ4Ns5NNRnXkv": { name: "Goodcallouts", pfp: "https://socialimages.pump.fun/profile-images/fc596400-029e-445e-a725-c1a72f4e6b9a/d07defa2-45ea-4c0e-9d14-d4094aa1c59e" },
+  "pXGQ6J2ziRCvmYSLTT55FASf2jSHeCD6gju5xka31yV": { name: "daddychilllll", pfp: "https://socialimages.pump.fun/profile-images/pXGQ6J2ziRCvmYSLTT55FASf2jSHeCD6gju5xka31yV/feb8eda8-a1da-48fd-9cf5-4d33349a0761.gif" },
 };
