@@ -343,7 +343,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {onClose && <button onClick={onClose} aria-label="Close coin" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.04] text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">✕</button>}
         </div>
         {priceNow != null && (
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div className="flex items-baseline gap-x-2 overflow-hidden whitespace-nowrap">
             <span className="num font-display text-[28px] font-bold leading-none">{fmtPrice(priceNow)}</span>
             {meta.change24 != null && (
               <span className={`num whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold ${meta.change24 >= 0 ? "bg-emerald-400/10 text-emerald-400" : "bg-red-400/10 text-red-400"}`}>
@@ -353,7 +353,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             {meta.mcap != null && <span className="num whitespace-nowrap text-xs font-semibold text-zinc-400">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
           </div>
         )}
-        <div className="text-xs text-zinc-500">
+        <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
               🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
