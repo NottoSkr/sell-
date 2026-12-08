@@ -1,5 +1,6 @@
 // Coin chart (TradingView Lightweight Charts) fed by CoinGecko candles, updated live from the trade stream.
 // Market cap or price, candles or line, 1m to 1D. Full-screen is the same chart in a bigger box.
+import CoinFlip from "./CoinFlip";
 import { useEffect, useRef, useState } from "react";
 import {
   CandlestickSeries, ColorType, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
@@ -284,7 +285,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
         })()}
         {state !== "ok" && (
           <div className="absolute inset-0 flex items-center justify-center text-sm text-zinc-500">
-            {state === "loading" ? "Loading chart…" : state === "empty" ? "No candles yet for this timeframe." : "Chart didn’t load. Try another timeframe."}
+            {state === "loading" ? <CoinFlip size={56} /> : state === "empty" ? "No candles yet for this timeframe." : "Chart didn’t load. Try another timeframe."}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ import Chart from "./Chart";
 import WName from "./WName";
 import FundCheck from "./FundCheck";
 import About, { useAbout } from "./About";
+import CoinFlip from "./CoinFlip";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
@@ -310,9 +311,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   );
   if (!meta) return (
     <div className="space-y-3 rounded-2xl bg-zinc-900/70 p-4 ring-1 ring-white/[0.07]">
-      <div className="text-sm text-zinc-400">Pulling every trade from the last 24h…</div>
-      <div className="grid grid-cols-4 gap-1.5">{[0, 1, 2, 3].map((i) => <div key={i} className="h-20 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>
-      <div className="h-40 animate-pulse rounded-xl bg-white/[0.03]" />
+      <CoinFlip label="Pulling every trade from the last 24h…" />
     </div>
   );
 

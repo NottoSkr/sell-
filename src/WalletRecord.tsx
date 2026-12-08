@@ -1,4 +1,5 @@
 import WAvatar from "./WAvatar";
+import CoinFlip from "./CoinFlip";
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
@@ -171,7 +172,7 @@ export default function WalletRecord() {
 
         {watchNote && <p className="mt-3 rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-200 ring-1 ring-inset ring-amber-300/20">{watchNote}</p>}
         {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
-        {!data && !err && <div className="mt-4 space-y-2">{[0, 1].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-white/[0.04]" />)}</div>}
+        {!data && !err && <CoinFlip label="Reading this wallet’s trades…" />}
 
         {data && <AllTime w={w} />}
 
