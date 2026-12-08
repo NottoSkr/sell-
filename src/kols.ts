@@ -38,4 +38,5 @@ export const KOLS: Record<string, Kol> = {
   "24L6uekgvsQRgT41DZRhahEAAVnkseTT7x4qyigC3HvH": { name: "Nexybtw", x: "Nexybtw" },
   "6DtEedWf9Wk5hA7Xth82Eq441yf5DA4aGLqaQAVfDokm": { name: "alonalon" },
   "6hcX7fVMzeRpW3d7XhFsxYw2CuePfgSMmouZxSiNLj1U": { name: "Ataberkkkk", x: "ataberk", pfp: "https://socialimages.pump.fun/profile-images/30aafe77-0e70-4ba1-8967-76e37d84a24f/a004ac30-6056-4422-acca-1d4bf32dadbf" },
+  "AcoNeFQsTPYs7ZrH8RMWaxxGJTTQJJ4H5aTXmptaz5UK": { name: "ily", x: "ilyunow", pfp: "https://socialimages.pump.fun/profile-images/e77e7b24-34ee-4a1e-9966-3fa8c27f46e8/31e23ab5-e4ee-400f-a0fc-6757babc565d" },
 };
