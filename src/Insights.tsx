@@ -117,6 +117,20 @@ const TAG: Record<Tag["tone"], string> = {
 };
 const ago = (ms: number) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1e3))}s` : ms < 3600e3 ? `${Math.round(ms / 60e3)}m` : `${(ms / 3600e3).toFixed(1)}h`);
 
+// Holder count read live from the chain, every minute while the Holders section is open
+function useHolderCount(mint: string) {
+  const [d, setD] = useState<{ count: number | null; hourAgo: { count: number; at: number } | null } | null>(null);
+  useEffect(() => {
+    setD(null);
+    let dead = false;
+    const load = () => fetch(`/api/holder-count?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j) setD(j); }).catch(() => {});
+    load();
+    const id = setInterval(load, 60_000);
+    return () => { dead = true; clearInterval(id); };
+  }, [mint]);
+  return d;
+}
+
 // Who funded each top holder (cached server-side). Only asked once per set of wallets.
 function useHolderFunders(ws: string[]) {
   const key = [...ws].sort().join(",");
@@ -192,10 +206,11 @@ export function useLiveHolders(mint: string, pool: string | null | undefined) {
 }
 
 // `live` comes from the coin page (one poll shared with the Quick read, so both show the same top-10 number)
-export function Holders({ data, failed, live, priceNow, trades, launched, dev, count }: {
+export function Holders({ data, failed, live, priceNow, trades, launched, dev, count, mint }: {
   data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null;
-  trades: Trade[]; launched: number | null; dev: string | null; count: number | null;
+  trades: Trade[]; launched: number | null; dev: string | null; count: number | null; mint: string;
 }) {
+  const liveCount = useHolderCount(mint);
   const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
   const funders = useHolderFunders(ownerList);
   const tags = useMemo(() => holderTags(live?.rows ?? [], trades, launched, dev, funders), [live, trades, launched, dev, funders]);
@@ -212,24 +227,30 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
-        {c && (
-          <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Holders</div>
-            <div className="num font-display text-lg font-bold">{c.count.toLocaleString()}</div>
-            {c.change7d != null && (Math.abs(c.change7d) < 0.005
-              ? <div className="text-[11px] font-semibold text-zinc-400">steady {period}</div>
-              : <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% {period} · {c.change7d >= 0 ? "growing" : "shrinking"}</div>)}
-            <Spark series={c.series} />
-          </div>
-        )}
-        {!c && count != null && (
-          // brand-new coins: CoinGecko has a holder count before it has a holder history
-          <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Holders</div>
-            <div className="num font-display text-lg font-bold">{count.toLocaleString()}</div>
-            <div className="text-[11px] text-zinc-400">too new for a trend yet</div>
-          </div>
-        )}
+        {(() => {
+          // live chain count first (matches pump.fun/Solscan), then CoinGecko's
+          const n = liveCount?.count ?? c?.count ?? count;
+          if (n == null) return null;
+          const ago = liveCount?.count != null ? liveCount.hourAgo : null;
+          const d1h = ago ? liveCount!.count! - ago.count : null;
+          return (
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                Holders {liveCount?.count != null && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 text-emerald-400 live-dot" title="Counted live from the chain" />}
+              </div>
+              <div className="num font-display text-lg font-bold">{n.toLocaleString()}</div>
+              {d1h != null && (
+                <div className={`num text-[11px] font-semibold ${d1h > 0 ? "text-emerald-400" : d1h < 0 ? "text-red-400" : "text-zinc-400"}`}>
+                  {d1h > 0 ? `+${d1h.toLocaleString()}` : d1h < 0 ? `−${Math.abs(d1h).toLocaleString()}` : "no change"} last hour
+                </div>
+              )}
+              {c && c.change7d != null && (Math.abs(c.change7d) < 0.005
+                ? <div className="text-[11px] font-semibold text-zinc-400">steady {period}</div>
+                : <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% {period} · {c.change7d >= 0 ? "growing" : "shrinking"}</div>)}
+              {c ? <Spark series={c.series} /> : d1h == null && <div className="text-[11px] text-zinc-400">too new for a trend yet</div>}
+            </div>
+          );
+        })()}
         {h && (
           <div className={`rounded-xl p-3 ring-1 ring-inset ${heavy ? "bg-amber-400/10 ring-amber-400/30" : "bg-white/[0.03] ring-white/[0.06]"}`}>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Top 10 hold</div>
@@ -259,7 +280,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count, chart, and each holder’s bought/sold amounts and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
+      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count: live from the chain (every wallet with a balance), CoinGecko as backup. Holder chart and each holder’s bought/sold amounts and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
     </div>
   );
 }

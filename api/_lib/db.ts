@@ -63,6 +63,13 @@ export function setup() {
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
     // who sent each wallet its first SOL — never changes, so it's saved for good
+    // live holder counts over time (for "+N holders last hour"); only the last 2 days are kept
+    await sql.query(`CREATE TABLE IF NOT EXISTS holder_counts (
+      mint text NOT NULL,
+      at timestamptz NOT NULL DEFAULT now(),
+      count integer NOT NULL,
+      PRIMARY KEY (mint, at)
+    )`);
     await sql.query(`CREATE TABLE IF NOT EXISTS wallet_funder (
       wallet text PRIMARY KEY,
       funder text,                    -- null = couldn't tell (old busy wallet, or no SOL ever received)
@@ -241,3 +248,16 @@ export async function savedTrades(mint: string, from: number, to: number, limit 
   return r.map((x) => ({ t: new Date(x.at).getTime(), k: x.side === "b" ? "b" : "s", usd: Number(x.usd), w: x.wallet, tx: x.tx, p: x.price == null ? null : Number(x.price) }));
 }
 
+
+// Save a live holder count; returns the count from about an hour ago (oldest within 50-90 min), if we have one.
+export async function saveHolderCount(mint: string, count: number): Promise<{ count: number; at: number } | null> {
+  if (!sql) return null;
+  await setup();
+  await sql.query(`INSERT INTO holder_counts (mint, count) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [mint, count]).catch(() => {});
+  if (Math.random() < 0.02) await sql.query(`DELETE FROM holder_counts WHERE at < now() - interval '2 days'`).catch(() => {});
+  const r: any[] = await sql.query(
+    `SELECT count, at FROM holder_counts WHERE mint = $1 AND at BETWEEN now() - interval '90 minutes' AND now() - interval '50 minutes' ORDER BY at ASC LIMIT 1`,
+    [mint],
+  ).catch(() => []);
+  return r[0] ? { count: Number(r[0].count), at: new Date(r[0].at).getTime() } : null;
+}
