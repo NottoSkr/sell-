@@ -26,16 +26,18 @@ const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 export function useInsights(mint: string) {
   const [data, setData] = useState<Insights | null>(null);
   const [failed, setFailed] = useState(false);
+  const [nonce, setNonce] = useState(0);
+  useEffect(() => { setData(null); setFailed(false); }, [mint]);
   useEffect(() => {
     let dead = false;
-    setData(null); setFailed(false);
-    fetch(`/api/insights?mint=${encodeURIComponent(mint)}`)
+    // a refresh keeps showing the old numbers until the new ones arrive, and skips the edge cache
+    fetch(`/api/insights?mint=${encodeURIComponent(mint)}${nonce ? `&r=${Date.now()}` : ""}`)
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((j) => !dead && setData(j))
-      .catch(() => !dead && setFailed(true));
+      .catch(() => !dead && !nonce && setFailed(true));
     return () => { dead = true; };
-  }, [mint]);
-  return { data, failed };
+  }, [mint, nonce]);
+  return { data, failed, reload: () => setNonce((n) => n + 1) };
 }
 
 // wallet button: looks pressable, opens the wallet's track record
@@ -120,15 +122,21 @@ const ago = (ms: number) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1e3))}s`
 // Holder count read live from the chain, every minute while the Holders section is open
 function useHolderCount(mint: string) {
   const [d, setD] = useState<{ count: number | null; hourAgo: { count: number; at: number } | null } | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setD(null); }, [mint]);
   useEffect(() => {
-    setD(null);
     let dead = false;
-    const load = () => fetch(`/api/holder-count?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j) setD(j); }).catch(() => {});
-    load();
-    const id = setInterval(load, 60_000);
+    const load = (fresh: boolean) => {
+      if (fresh) setBusy(true);
+      return fetch(`/api/holder-count?mint=${mint}${fresh ? `&r=${Date.now()}` : ""}`).then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (!dead && j) setD(j); }).catch(() => {}).finally(() => { if (!dead) setBusy(false); });
+    };
+    load(nonce > 0);
+    const id = setInterval(() => load(false), 60_000);
     return () => { dead = true; clearInterval(id); };
-  }, [mint]);
-  return d;
+  }, [mint, nonce]);
+  return { d, busy, refresh: () => setNonce((n) => n + 1) };
 }
 
 // Who funded each top holder (cached server-side). Only asked once per set of wallets.
@@ -210,11 +218,11 @@ export function useLiveHolders(mint: string, pool: string | null | undefined) {
 }
 
 // `live` comes from the coin page (one poll shared with the Quick read, so both show the same top-10 number)
-export function Holders({ data, failed, live, priceNow, trades, launched, dev, count, mint }: {
+export function Holders({ data, failed, live, priceNow, trades, launched, dev, count, mint, onRefresh }: {
   data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null;
-  trades: Trade[]; launched: number | null; dev: string | null; count: number | null; mint: string;
+  trades: Trade[]; launched: number | null; dev: string | null; count: number | null; mint: string; onRefresh?: () => void;
 }) {
-  const liveCount = useHolderCount(mint);
+  const { d: liveCount, busy: counting, refresh: recount } = useHolderCount(mint);
   const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
   const funders = useHolderFunders(ownerList);
   const tags = useMemo(() => holderTags(live?.rows ?? [], trades, launched, dev, funders), [live, trades, launched, dev, funders]);
@@ -238,9 +246,12 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
           const ago = liveCount?.count != null ? liveCount.hourAgo : null;
           const d1h = ago ? liveCount!.count! - ago.count : null;
           return (
-            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+            // tap to recount now (and reload CoinGecko's holder chart)
+            <button onClick={() => { recount(); onRefresh?.(); }} aria-label="Refresh holder count"
+              className="rounded-xl bg-white/[0.03] p-3 text-left ring-1 ring-inset ring-white/10 active:bg-white/[0.07]">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                 Holders {liveCount?.count != null && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 text-emerald-400 live-dot" title="Counted live from the chain" />}
+                <span className={`ml-auto inline-block text-sm normal-case text-zinc-400 ${counting ? "animate-spin" : ""}`}>↻</span>
               </div>
               <div className="num font-display text-lg font-bold">{n.toLocaleString()}</div>
               {d1h != null && (
@@ -252,7 +263,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
                 ? <div className="text-[11px] font-semibold text-zinc-400">steady {period}</div>
                 : <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% {period} · {c.change7d >= 0 ? "growing" : "shrinking"}</div>)}
               {c ? <Spark series={c.series} /> : d1h == null && <div className="text-[11px] text-zinc-400">too new for a trend yet</div>}
-            </div>
+            </button>
           );
         })()}
         {h && (
