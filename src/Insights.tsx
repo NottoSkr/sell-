@@ -192,9 +192,9 @@ export function useLiveHolders(mint: string, pool: string | null | undefined) {
 }
 
 // `live` comes from the coin page (one poll shared with the Quick read, so both show the same top-10 number)
-export function Holders({ data, failed, live, priceNow, trades, launched, dev }: {
+export function Holders({ data, failed, live, priceNow, trades, launched, dev, count }: {
   data: Insights | null; failed: boolean; live: LiveHolders | null; priceNow: number | null;
-  trades: Trade[]; launched: number | null; dev: string | null;
+  trades: Trade[]; launched: number | null; dev: string | null; count: number | null;
 }) {
   const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
   const funders = useHolderFunders(ownerList);
@@ -220,6 +220,14 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev }:
               ? <div className="text-[11px] font-semibold text-zinc-400">steady {period}</div>
               : <div className={`num text-[11px] font-semibold ${c.change7d >= 0 ? "text-emerald-400" : "text-red-400"}`}>{c.change7d >= 0 ? "+" : ""}{(c.change7d * 100).toFixed(1)}% {period} · {c.change7d >= 0 ? "growing" : "shrinking"}</div>)}
             <Spark series={c.series} />
+          </div>
+        )}
+        {!c && count != null && (
+          // brand-new coins: CoinGecko has a holder count before it has a holder history
+          <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Holders</div>
+            <div className="num font-display text-lg font-bold">{count.toLocaleString()}</div>
+            <div className="text-[11px] text-zinc-400">too new for a trend yet</div>
           </div>
         )}
         {h && (
