@@ -139,6 +139,29 @@ function useHolderCount(mint: string) {
   return { d, busy, refresh: () => setNonce((n) => n + 1) };
 }
 
+// Mobula's labels for each top holder on this coin (bundler, sniper, insider…) + the trading app they use
+type MLabel = { labels: string[]; platform: string | null };
+function useHolderLabels(ws: string[], mint: string) {
+  const key = [...ws].sort().join(",");
+  const [data, setData] = useState<Record<string, MLabel>>({});
+  useEffect(() => {
+    if (!key) return;
+    let dead = false;
+    fetch(`/api/wallet-labels?mint=${mint}&w=${key}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead && j?.labels) setData(j.labels); }).catch(() => {});
+    return () => { dead = true; };
+  }, [key, mint]);
+  return data;
+}
+const LABEL: Record<string, Tag> = {
+  bundler: { text: "bundler", tone: "bad" },
+  sniper: { text: "sniper", tone: "warn" },
+  insider: { text: "insider", tone: "bad" },
+  freshTrader: { text: "fresh wallet", tone: "warn" },
+  smartTrader: { text: "smart trader", tone: "good" },
+  proTrader: { text: "pro trader", tone: "good" },
+};
+const labelTag = (l: string): Tag => LABEL[l] ?? { text: l.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), tone: "muted" };
+
 // Who funded each top holder (cached server-side). Only asked once per set of wallets.
 function useHolderFunders(ws: string[]) {
   const key = [...ws].sort().join(",");
@@ -225,7 +248,17 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
   const { d: liveCount, busy: counting, refresh: recount } = useHolderCount(mint);
   const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
   const funders = useHolderFunders(ownerList);
-  const tags = useMemo(() => holderTags(live?.rows ?? [], trades, launched, dev, funders), [live, trades, launched, dev, funders]);
+  const mlabels = useHolderLabels(ownerList, mint);
+  const tags = useMemo(() => {
+    const t = holderTags(live?.rows ?? [], trades, launched, dev, funders);
+    // Mobula labels go first (they're the "who is this" tags), then where they trade from
+    for (const [w, m] of Object.entries(mlabels)) {
+      const extra = m.labels.map(labelTag);
+      if (m.platform) extra.push({ text: `trades on ${m.platform}`, tone: "muted" });
+      if (extra.length) t.set(w, [...extra, ...(t.get(w) ?? [])]);
+    }
+    return t;
+  }, [live, trades, launched, dev, funders, mlabels]);
   if (!live && (failed || (data && !data.holders && !data.holdersChart))) return <p className="py-2 text-sm text-zinc-500">Holder data isn’t available for this coin right now.</p>;
   if (!data && !live) return <Loading />;
   const c = data?.holdersChart ?? null;
@@ -295,7 +328,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count: live from the chain (every wallet with a balance), CoinGecko as backup. Holder chart and each holder’s bought/sold amounts and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
+      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count: live from the chain (every wallet with a balance), CoinGecko as backup. Holder chart and each holder’s bought/sold amounts and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Bundler/sniper/insider labels: Mobula’s estimates from on-chain behavior, not proof. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
     </div>
   );
 }
