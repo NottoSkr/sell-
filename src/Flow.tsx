@@ -350,10 +350,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                 {meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}% 24h
               </span>
             )}
-            {meta.mcap != null && <span className="num whitespace-nowrap text-xs font-semibold text-zinc-400">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`}</span>}
           </div>
         )}
         <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
+          {meta.mcap != null && <span className="font-semibold text-zinc-300">MC {meta.mcap >= 1e9 ? `$${(meta.mcap / 1e9).toFixed(2)}B` : meta.mcap >= 1e6 ? `$${(meta.mcap / 1e6).toFixed(2)}M` : `$${(meta.mcap / 1e3).toFixed(1)}K`} · </span>}
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
               🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}

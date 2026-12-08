@@ -1,4 +1,4 @@
-// GET /api/chart?pool=<pool>&mint=<token>&tf=1m|5m|15m|1h|4h|1d
+// GET /api/chart?pool=<pool>&mint=<token>&tf=1m|5m|15m|1h|4h|1d[&since=<launch ms>][&before=<unix s>]
 // Up to 1000 candles (CoinGecko's max) for the coin's main pool, priced in USD for this coin (CoinGecko onchain OHLCV).
 // Returns { candles: [time(s), open, high, low, close, volumeUsd][] } oldest first.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
@@ -22,10 +22,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // `since` = when the coin launched (ms). For a young coin, keep paging back (up to 4 × 1000 candles)
     // so the chart reaches its very first candle.
     const since = Math.floor((Number(req.query.since) || 0) / 1000);
+    // `before` (s): one page of older candles, for when someone scrolls back past what's loaded
+    const older = Math.floor(Number(req.query.before) || 0);
     const base = `/pools/${pool}/ohlcv/${tf.path}?aggregate=${tf.agg}&limit=1000&currency=usd&token=${mint}`;
     let list: unknown[][] = [];
-    let before = 0;
-    for (let page = 0; page < 4; page++) {
+    let before = older;
+    for (let page = 0; page < (older ? 1 : 4); page++) {
       const j: any = await cg(base + (before ? `&before_timestamp=${before}` : ""));
       const got: unknown[][] = j?.data?.attributes?.ohlcv_list ?? [];
       list = list.concat(got);
