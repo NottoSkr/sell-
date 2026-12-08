@@ -5,11 +5,22 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num } from "./_lib/cg.js";
 
 // Per-holder trading on this coin, from CoinGecko (include_pnl_details). Any field can be null.
-type Pnl = { avgBuy: number | null; buys: number | null; sells: number | null; unreal: number | null; real: number | null };
-const pnlOf = (h: any): Pnl | null => {
-  const p: Pnl = { avgBuy: num(h.average_buy_price_usd), buys: num(h.total_buy_count), sells: num(h.total_sell_count), unreal: num(h.unrealized_pnl_usd), real: num(h.realized_pnl_usd) };
+type Flow = { boughtTok: number | null; soldTok: number | null; boughtUsd: number | null; soldUsd: number | null };
+type Pnl = { avgBuy: number | null; buys: number | null; sells: number | null; unreal: number | null; real: number | null } & Flow;
+const NO_FLOW: Flow = { boughtTok: null, soldTok: null, boughtUsd: null, soldUsd: null };
+const pnlOf = (h: any, f?: Flow): Pnl | null => {
+  const p: Pnl = { avgBuy: num(h.average_buy_price_usd), buys: num(h.total_buy_count), sells: num(h.total_sell_count), unreal: num(h.unrealized_pnl_usd), real: num(h.realized_pnl_usd), ...(f ?? NO_FLOW) };
   return Object.values(p).some((v) => v != null) ? p : null;
 };
+// how much each wallet bought and sold (tokens and USD): top_holders doesn't have it, top_traders does
+async function flowsOf(mint: string): Promise<Map<string, Flow>> {
+  const out = new Map<string, Flow>();
+  const j: any = await cg(`/tokens/${mint}/top_traders?traders=50&sort=token_balance_desc`).catch(() => null);
+  for (const t of j?.data?.attributes?.traders ?? []) {
+    out.set(t.address, { boughtTok: num(t.total_buy_token_amount), soldTok: num(t.total_sell_token_amount), boughtUsd: num(t.total_buy_usd), soldUsd: num(t.total_sell_usd) });
+  }
+  return out;
+}
 // 40 is CoinGecko's max on Solana; asking for more than 10 lets us match chain-order holders that CoinGecko ranks lower
 const CG_HOLDERS = `?holders=40&include_pnl_details=true`;
 // if CoinGecko refuses the PnL version, still get the plain list (labels)
@@ -54,13 +65,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
 
     // names CoinGecko already knows (LP, exchanges, known wallets) + each holder's trading on this coin
-    const cgList: any = await cgHolders(mint).catch(() => null);
+    const [cgList, flows]: [any, Map<string, Flow>] = await Promise.all([cgHolders(mint).catch(() => null), flowsOf(mint)]);
     const labels = new Map<string, string>(), pnl = new Map<string, Pnl>();
     for (const h of cgList?.data?.attributes?.holders ?? []) {
       // CoinGecko sometimes tags ordinary wallets as "LP"; only the coin's own pool gets that tag here
       if (h.label && !/^lp$/i.test(String(h.label).trim())) labels.set(h.address, h.label);
-      const p = pnlOf(h); if (p) pnl.set(h.address, p);
+      const p = pnlOf(h, flows.get(h.address)); if (p) pnl.set(h.address, p);
     }
+    // holders CoinGecko's top_holders missed but top_traders has
+    for (const [w, f] of flows) if (!pnl.has(w)) { const p = pnlOf({}, f); if (p) pnl.set(w, p); }
 
     const rows = [...byOwner.entries()]
       .sort((a, b) => b[1] - a[1]).slice(0, 10)
@@ -74,9 +87,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch {
     // fallback: CoinGecko's list
     try {
-      const th: any = await cgHolders(mint);
+      const [th, flows]: [any, Map<string, Flow>] = await Promise.all([cgHolders(mint), flowsOf(mint)]);
       const rows = (th?.data?.attributes?.holders ?? []).slice(0, 10).map((h: any, i: number) => ({
-        rank: i + 1, w: h.address, amount: num(h.amount), pct: num(h.percentage) ?? 0, label: h.label ?? null, value: num(h.value), pnl: pnlOf(h),
+        rank: i + 1, w: h.address, amount: num(h.amount), pct: num(h.percentage) ?? 0, label: h.label ?? null, value: num(h.value), pnl: pnlOf(h, flows.get(h.address)),
       }));
       res.setHeader("Cache-Control", "s-maxage=60");
       return res.status(200).json({ source: "coingecko", at: Date.parse(th?.data?.attributes?.last_updated_at ?? "") || null, top10Pct: rows.reduce((s: number, r: any) => s + r.pct, 0), rows });

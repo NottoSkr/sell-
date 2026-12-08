@@ -94,7 +94,17 @@ function Spark({ series }: { series: [number, number][] }) {
   return <svg viewBox={`0 0 ${W} ${H}`} className="h-8 w-28" aria-hidden><polyline points={pts} fill="none" stroke={up ? "#34d399" : "#f87171"} strokeWidth="2" strokeLinejoin="round" /></svg>;
 }
 
-type HolderPnl = { avgBuy: number | null; buys: number | null; sells: number | null; unreal: number | null; real: number | null };
+type HolderPnl = { avgBuy: number | null; buys: number | null; sells: number | null; unreal: number | null; real: number | null;
+  boughtTok?: number | null; soldTok?: number | null; boughtUsd?: number | null; soldUsd?: number | null };
+const tok = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toFixed(0));
+// "bought 2.10M ($520) · sold 400K ($96)"
+function flowLine(p: HolderPnl | null | undefined) {
+  if (!p) return null;
+  const part = (verb: string, t?: number | null, u?: number | null) =>
+    !t && !u ? null : `${verb} ${t != null ? tok(t) : ""}${t != null && u != null ? " " : ""}${u != null ? `(${money(u)})` : ""}`;
+  const b = part("bought", p.boughtTok, p.boughtUsd), s = part("sold", p.soldTok, p.soldUsd);
+  return b || s ? [b, s].filter(Boolean).join(" · ") : null;
+}
 type LiveHolders = { source: "chain" | "coingecko"; at: number | null; top10Pct: number; rows: { rank: number; w: string; amount: number | null; pct: number; label: string | null; value?: number | null; pnl?: HolderPnl | null }[] };
 
 type Tag = { text: string; tone: "good" | "bad" | "warn" | "info" | "muted" };
@@ -227,6 +237,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev }:
             <div className="min-w-0 space-y-1">
               <WalletBtn w={r.w} label={r.label} />
               <div className="h-1 w-28 overflow-hidden rounded-full bg-white/[0.06]"><div className="h-full bg-emerald-400/80" style={{ width: `${Math.min(100, r.pct)}%` }} /></div>
+              {(() => { const f = flowLine(live?.rows.find((x) => x.w === r.w)?.pnl); return f && <div className="num text-[11px] text-zinc-400">{f}</div>; })()}
               {!!tags.get(r.w)?.length && (
                 <div className="flex flex-wrap gap-1 pt-0.5">
                   {tags.get(r.w)!.map((t) => <span key={t.text} className={`num rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${TAG[t.tone]}`}>{t.text}</span>)}
@@ -240,7 +251,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev }:
           </div>
         </div>
       ))}
-      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count, chart, and each holder’s buys/sells and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
+      <p className="text-[10px] text-zinc-500">{live?.source === "chain" ? "Top 10 read live from the chain, updates every 20s." : "Top 10 from CoinGecko (can lag a few minutes on new coins)."} Holder count, chart, and each holder’s bought/sold amounts and up/down: CoinGecko. “Same funder” = got their first SOL from the same wallet (via Helius). Last-hour buying/selling and launch timing: coinfyi’s trade feed. Pools and exchange wallets can show up in the top 10. pump.fun’s Holders tab shows only pump.fun accounts by default — tap All there to compare.</p>
     </div>
   );
 }
