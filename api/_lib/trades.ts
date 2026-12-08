@@ -24,6 +24,8 @@ export async function topPool(mint: string) {
   const price = num(a.price_usd), fdv = num(a.fdv_usd);
   const mcap = num(a.market_cap_usd) ?? fdv;
   const supply = num(a.normalized_total_supply) ?? (fdv != null && price ? fdv / price : null);
+  // 24h trading volume across all the coin's pools (CoinGecko token-level), main pool as a fallback
+  const vol24 = num(a.volume_usd?.h24) ?? num(top?.attributes?.volume_usd?.h24);
   // CoinGecko's own buy/sell totals for the main pool, per window — complete even for coins too busy for us
   // to page through every trade. Numbers are for the pool's base token, so flip them when our coin is the quote.
   let pa = top?.attributes ?? {};
@@ -45,7 +47,7 @@ export async function topPool(mint: string) {
     if (!base) { [buy, sell] = [sell, buy]; [buyers, sellers] = [sellers, buyers]; change = change == null ? null : 1 / (1 + change) - 1; }
     windows[k] = { buy, sell, net: buy - sell, buyers, sellers, n: (Number(tx.buys) || 0) + (Number(tx.sells) || 0), change };
   }
-  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price, image, launched, change24, base, mcap, supply, windows };
+  return { pool: id ? poolAddr(id) : "", symbol: (a.symbol ?? "?") as string, name: (a.name ?? "") as string, price, image, launched, change24, base, mcap, supply, vol24, windows };
 }
 
 function toTrade(d: any, mint: string): Trade | null {

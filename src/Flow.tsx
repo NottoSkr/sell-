@@ -13,7 +13,7 @@ import { findLinked, linkedText, verdict } from "./edge";
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
 export type FlowMeta = { mint: string; symbol: string; image: string | null };
-type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; mcap?: number | null; supply?: number | null; complete: boolean;
+type Meta = { pool: string; symbol: string; name: string; image: string | null; price: number | null; base?: boolean; change24?: number | null; launched?: number | null; mcap?: number | null; supply?: number | null; vol24?: number | null; complete: boolean;
   windows?: Record<string, { buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null } | null>; coveredHours: number };
 type Holder = { owner: string; pct: number | null; rank: number };
 // short track record from /api/wallet?ws=
@@ -356,6 +356,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         )}
         <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
           {mcNow != null && <span className="font-semibold text-zinc-300">MC {mcNow >= 1e9 ? `$${(mcNow / 1e9).toFixed(2)}B` : mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`} · </span>}
+          {meta.vol24 != null && <span className="font-semibold text-zinc-300">Vol {meta.vol24 >= 1e9 ? `$${(meta.vol24 / 1e9).toFixed(2)}B` : meta.vol24 >= 1e6 ? `$${(meta.vol24 / 1e6).toFixed(2)}M` : `$${(meta.vol24 / 1e3).toFixed(1)}K`} 24h · </span>}
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
               🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
