@@ -49,4 +49,5 @@ export const KOLS: Record<string, Kol> = {
   "5dRVhBXDi75sLKHF5LaGH1JHFroJQ9brTXL9LJBD6zk5": { name: "Not_Lemmy", x: "lemmy_cooke", pfp: "https://socialimages.pump.fun/profile-images/2be2d150-8175-4d9b-af69-4ba9ef172461/28a35bee-643e-4654-8023-e8b3a41b4303" },
   "DQMqCjCiRS8BAkZ2xrJ7QJPqUjoHnRDoPtcXMiEPtSus": { name: "AestheticGoat", x: "_aestheticgoat", pfp: "https://socialimages.pump.fun/profile-images/4e635ab5-cbfc-4363-af00-ae655e9875bb/7feaf1b0-6835-40f4-b78f-b17ffcf284de" },
   "HuSJyFDPyKWJsJHYtQYEAkZ9iQvtzimokeSWSc7vVFQj": { name: "RoaringTitty", pfp: "https://socialimages.pump.fun/profile-images/87559212-f66a-4f37-b4d3-4f1379df02d8/071e057e-cbdf-4767-9e1f-48981f370cf9" },
+  "6x4w7SNJSpoHDA3maeArC6dLAEoVRThkg2KvM1jh17x": { name: "Carrot", x: "LilCryptoCarrot", pfp: "https://socialimages.pump.fun/profile-images/e260c537-4e09-4639-b981-81a284ca0132/c0a4da3c-75e5-41f3-9aec-920a96ab85d7" },
 };
