@@ -13,6 +13,13 @@ const TFS = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["4h", 14400],
 type Tf = (typeof TFS)[number][0];
 const UP = "#34d399", DOWN = "#f87171";
 
+// prices and market caps can't be negative, so the axis shouldn't show them
+const noNegatives = (orig: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+  const r = orig();
+  if (r) r.priceRange.minValue = Math.max(0, r.priceRange.minValue);
+  return r;
+};
+
 const store = {
   get: (k: string) => { try { return localStorage.getItem(k) ?? ""; } catch { return ""; } },
   set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
@@ -58,12 +65,15 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.22 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 4 },
       handleScale: { axisPressedMouseMove: true },
+      // swiping up/down over the chart scrolls the page instead of dragging the chart sideways
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
     candle.current = c.addSeries(CandlestickSeries, {
       upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
       priceLineStyle: LineStyle.Dotted,
+      autoscaleInfoProvider: noNegatives,
     });
-    line.current = c.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineStyle: LineStyle.Dotted, visible: false });
+    line.current = c.addSeries(LineSeries, { color: UP, lineWidth: 2, priceLineStyle: LineStyle.Dotted, visible: false, autoscaleInfoProvider: noNegatives });
     vol.current = c.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     c.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     c.subscribeCrosshairMove((p) => {
@@ -102,7 +112,12 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
           if (!raw.current.length) return setState(first ? "empty" : "ok");
           draw();
           bump((n) => n + 1);
-          if (first) chart.current?.timeScale().fitContent();
+          // open on the most recent ~150 candles (readable on a phone); "All" shows everything
+          if (first) {
+            const n = raw.current.length;
+            if (n > 150) chart.current?.timeScale().setVisibleLogicalRange({ from: n - 150, to: n + 3 });
+            else chart.current?.timeScale().fitContent();
+          }
           setState("ok");
         })
         .catch(() => { if (!dead && first) setState("error"); });
@@ -201,7 +216,8 @@ export default function Chart({ pool, mint, symbol, image, supply, tick, big, on
             ))}
           </div>
         )}
-        {!big && <button onClick={() => onBig(true)} className={`${pill(false)} ml-auto`} aria-label="Full-screen chart"><span className="text-sm">⤢</span> Full</button>}
+        <button onClick={() => chart.current?.timeScale().fitContent()} className={`${pill(false)} ml-auto`} aria-label="Show the whole chart">⟲ All</button>
+        {!big && <button onClick={() => onBig(true)} className={pill(false)} aria-label="Full-screen chart"><span className="text-sm">⤢</span></button>}
       </div>
     </div>
   );
