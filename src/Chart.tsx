@@ -2,7 +2,7 @@
 // Market cap or price, candles or line, 1m to 1D. Full-screen is the same chart in a bigger box.
 import { useEffect, useRef, useState } from "react";
 import {
-  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
+  CandlestickSeries, ColorType, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from "lightweight-charts";
 
@@ -46,6 +46,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   const chart = useRef<IChartApi | null>(null);
   const candle = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const touching = useRef(false);
+  const candleMarks = useRef<ReturnType<typeof createSeriesMarkers> | null>(null);
+  const lineMarks = useRef<ReturnType<typeof createSeriesMarkers> | null>(null);
   const olderBusy = useRef(false);   // fetching older candles right now
   const olderDone = useRef(false);   // reached the coin's first candle
   const key = useRef("");
@@ -116,6 +118,14 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
     candle.current?.setData(rows.map((r) => ({ time: t(r), open: r[1] * k, high: r[2] * k, low: r[3] * k, close: r[4] * k })));
     line.current?.setData(rows.map((r) => ({ time: t(r), value: r[4] * k })));
     vol.current?.setData(rows.map((r) => ({ time: t(r), value: r[5], color: r[4] >= r[1] ? "rgba(52,211,153,0.35)" : "rgba(248,113,113,0.35)" })));
+    // when the first candle is the coin's launch, mark it so it's obvious you've reached the start
+    const first = rows[0];
+    const isLaunch = first && launched != null && first[0] * 1000 <= launched + sec * 1000 + 60_000;
+    for (const [s, ref] of [[candle.current, candleMarks], [line.current, lineMarks]] as const) {
+      if (!s) continue;
+      ref.current ??= createSeriesMarkers(s as any, []);
+      ref.current.setMarkers(isLaunch ? [{ time: t(first), position: "belowBar", color: "#fbbf24", shape: "arrowUp", text: "Launch" }] : []);
+    }
   };
 
   const loadOlder = useRef<() => void>(() => {});
@@ -194,6 +204,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
           if (first) requestAnimationFrame(() => {
             const n = raw.current.length, ts = chart.current?.timeScale();
             if (!ts) return;
+            // a new coin or timeframe always starts auto-fitted, even if the price side was stretched before
+            chart.current?.priceScale("right").applyOptions({ autoScale: true });
             ts.fitContent();
             // open on the most recent ~150 candles so you can swipe right away; young coins have their whole
             // life loaded, so swiping left goes all the way to launch (⟲ Lifespan shows it all at once)
