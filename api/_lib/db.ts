@@ -62,6 +62,12 @@ export function setup() {
       source text NOT NULL,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
+    // profile pictures (pump.fun profile image); '' = looked up, none
+    await sql.query(`CREATE TABLE IF NOT EXISTS wallet_pfp (
+      wallet text PRIMARY KEY,
+      url text NOT NULL,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
     // who sent each wallet its first SOL — never changes, so it's saved for good
     await sql.query(`CREATE TABLE IF NOT EXISTS wallet_funder (
       wallet text PRIMARY KEY,
@@ -239,4 +245,23 @@ export async function savedTrades(mint: string, from: number, to: number, limit 
     [mint, new Date(from).toISOString(), new Date(to).toISOString(), limit],
   ).catch(() => []);
   return r.map((x) => ({ t: new Date(x.at).getTime(), k: x.side === "b" ? "b" : "s", usd: Number(x.usd), w: x.wallet, tx: x.tx, p: x.price == null ? null : Number(x.price) }));
+}
+
+export async function pfpsOf(wallets: string[]): Promise<Map<string, { url: string; at: number }>> {
+  const out = new Map<string, { url: string; at: number }>();
+  if (!sql || !wallets.length) return out;
+  await setup();
+  const r: any[] = await sql.query(`SELECT wallet, url, updated_at FROM wallet_pfp WHERE wallet = ANY($1::text[])`, [wallets]).catch(() => []);
+  for (const x of r) out.set(x.wallet, { url: x.url, at: new Date(x.updated_at).getTime() });
+  return out;
+}
+
+export async function savePfps(rows: { wallet: string; url: string }[]) {
+  if (!sql || !rows.length) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO wallet_pfp (wallet, url) SELECT w, u FROM unnest($1::text[], $2::text[]) AS x(w, u)
+     ON CONFLICT (wallet) DO UPDATE SET url = EXCLUDED.url, updated_at = now()`,
+    [rows.map((r) => r.wallet), rows.map((r) => r.url.slice(0, 400))],
+  );
 }

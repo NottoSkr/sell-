@@ -1,3 +1,4 @@
+import WAvatar from "./WAvatar";
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
@@ -115,7 +116,10 @@ export default function WalletRecord() {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Track record</div>
-            <div className="truncate font-display text-2xl font-bold">{kol ? `👤 ${kol.name}` : name ? `👤 ${name}` : short(w)}</div>
+            <div className="flex min-w-0 items-center gap-2">
+              <WAvatar w={w} size={32} />
+              <div className="truncate font-display text-2xl font-bold">{kol ? kol.name : name ? name : short(w)}</div>
+            </div>
             {name && <div className="text-[11px] text-zinc-500">Name from CoinGecko’s trader list</div>}
             <div className="text-xs text-zinc-500">
               {kol?.x && <a className="mr-2 text-amber-200 underline" href={`https://x.com/${kol.x}`} target="_blank" rel="noreferrer">@{kol.x}</a>}
