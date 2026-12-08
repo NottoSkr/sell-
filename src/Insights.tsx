@@ -185,6 +185,7 @@ function holderTags(rows: LiveHolders["rows"], trades: Trade[], launched: number
         const tot = (p.unreal ?? 0) + (p.real ?? 0);
         if (Math.abs(tot) >= 1) tags.push({ text: `${tot >= 0 ? "up" : "down"} ${money(Math.abs(tot))}`, tone: tot >= 0 ? "good" : "bad" });
       }
+      if (p.buys != null && p.buys > 0) tags.push({ text: `bought ${p.buys}×`, tone: "muted" });
       if (p.sells != null) tags.push(p.sells > 0 ? { text: `sold ${p.sells}×`, tone: "muted" } : { text: "hasn’t sold", tone: "info" });
     }
     out.set(r.w, tags);
