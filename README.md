@@ -153,7 +153,7 @@ Other APIs (Helius, Jupiter) are supplementary. They do not replace Coingecko fo
 
 - **Solana onchain market data.** Every Coingecko call is made on `networks/solana` (network id `solana`): pool trades, pool reserves, token info, liquidity events, and trending Solana pools.
 - **Solana RPC / DAS via Helius** (`https://mainnet.helius-rpc.com`):
-  - `getAssetsByOwner` — fungible tokens and native SOL in a pasted wallet (My Bags).
+  - `getBalance` and `getTokenAccountsByOwner` (SPL Token and Token-2022, `commitment: confirmed`) — fungible tokens, native SOL, and wrapped SOL in a pasted wallet (My Bags). Read live on every load; the response is `Cache-Control: no-store`. Native SOL and wSOL are counted separately under SOL & stables.
   - `getTokenLargestAccounts`, `getTokenSupply`, and `getMultipleAccounts` — top 20 holders and their share of supply, used to tag whales on the tape.
   - `getSignaturesForAddress` — up to 1,000 recent signatures, used to tag a wallet as new (first transaction visible and less than 3 days old) or barely used (under 25 signatures).
   - `getTokenLargestAccounts` + `getTokenSupply` + `getMultipleAccounts` (again, `api/holders.ts`) — the live top-10 holders list.

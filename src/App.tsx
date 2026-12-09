@@ -28,6 +28,10 @@ type Recent = { mint: string; symbol: string; image: string | null };
 const usd = (n: number | null | undefined) =>
   n == null ? "—" : n === 0 ? "$0" : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(n < 1 ? 4 : 2)}`;
 const amt = (n: number) => (n >= 1000 ? n.toLocaleString(undefined, { maximumFractionDigits: 0 }) : n.toLocaleString(undefined, { maximumFractionDigits: 4 }));
+const clock = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 type Tone = "good" | "warn" | "bad" | "muted";
 const TONE: Record<Tone, string> = {
@@ -236,7 +240,9 @@ export default function App() {
   const [wallet, setWallet] = useState(() => store.get("wallet"));
   const [rawBags, setBags] = useState<Bag[] | null>(null);
   const [cash, setCash] = useState<Cash | null>(null);
+  const [asOf, setAsOf] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState("");
   const [token, setToken] = useState(() => params.get("token") ?? "");
   const [watch, setWatch] = useState(token);
@@ -252,18 +258,32 @@ export default function App() {
     return () => window.removeEventListener("coinfyi:coin", on);
   });
 
-  async function run(w = wallet) {
+  const req = useRef(0);
+  async function run(w = wallet, mode: "load" | "refresh" = "load") {
     const addr = w.trim();
     if (!addr) return;
     if (!isAddress(addr)) { setErr("That doesn’t look like a Solana wallet address. It should be 32–44 letters and numbers."); return; }
-    setLoading(true); setErr(""); setBags(null); setCash(null); setSmall(null);
+    const id = ++req.current;
+    setErr("");
+    if (mode === "refresh") setRefreshing(true);
+    else { setLoading(true); setBags(null); setCash(null); setSmall(null); setAsOf(null); }
     try {
-      const j = await getJson<{ bags: Bag[]; cash?: Cash; small?: { count: number; usd: number } }>(`/api/bags?wallet=${encodeURIComponent(addr)}`);
+      const j = await getJson<{ bags: Bag[]; cash?: Cash; small?: { count: number; usd: number }; asOf?: number }>(
+        `/api/bags?wallet=${encodeURIComponent(addr)}`,
+        { cache: "no-store" },
+      );
+      if (id !== req.current) return;
       store.set("wallet", addr);
       setBags(j.bags);
       setSmall(j.small ?? null);
       setCash(j.cash ?? null);
-    } catch (e) { setErr((e as Error).message); } finally { setLoading(false); }
+      setAsOf(typeof j.asOf === "number" ? j.asOf : Date.now());
+    } catch (e) {
+      if (id !== req.current) return;
+      setErr((e as Error).message);
+    } finally {
+      if (id === req.current) { setLoading(false); setRefreshing(false); }
+    }
   }
 
   useEffect(() => {
@@ -345,7 +365,7 @@ export default function App() {
             <form onSubmit={(e) => { e.preventDefault(); run(); }} className="mt-5 flex gap-2">
               <input value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="Paste a Solana wallet address"
                 className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-emerald-400/60" />
-              <button disabled={loading} className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-50">
+              <button disabled={loading || refreshing} className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-50">
                 {loading ? "Checking…" : "Check"}
               </button>
             </form>
@@ -365,6 +385,13 @@ export default function App() {
 
             {bags && (
               <section className="mt-6 space-y-3">
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <p className="min-w-0 text-sm text-zinc-500">{asOf ? `Balances as of ${clock(asOf)}` : "Balances"}</p>
+                  <button type="button" onClick={() => run(wallet, "refresh")} disabled={loading || refreshing}
+                    className="shrink-0 rounded-full bg-white/[0.06] px-3 py-1.5 text-sm font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10 disabled:opacity-50">
+                    {refreshing ? "Refreshing…" : "Refresh"}
+                  </button>
+                </div>
                 {empty ? (
                   <p className="rounded-2xl bg-white/[0.03] p-5 text-zinc-400 ring-1 ring-inset ring-white/[0.06]">Nothing priced in this wallet yet.</p>
                 ) : (
