@@ -31,7 +31,7 @@ export async function topPool(mint: string) {
   let pa = top?.attributes ?? {};
   // the token endpoint's included pool can leave out buy/sell volume; the pool endpoint always has it
   if (id && pa.buy_volume_usd == null && pa.net_buy_volume_usd == null) {
-    pa = (await cg(`/pools/${poolAddr(id)}`).catch(() => null) as any)?.data?.attributes ?? pa;
+    pa = (await cg(`/pools/${poolAddr(id)}?include_volume_breakdown=true`).catch(() => null) as any)?.data?.attributes ?? pa;
   }
   const windows: Record<string, { buy: number; sell: number; net: number; buyers: number; sellers: number; n: number; change: number | null } | null> = {};
   for (const k of ["m5", "h1", "h6", "h24"]) {
