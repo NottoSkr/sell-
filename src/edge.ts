@@ -124,6 +124,9 @@ export function redFlags(o: {
   }
   const why: string[] = [];
   if (ratio >= 20) why.push(`24h volume is ${ratio >= 100 ? Math.round(ratio) : ratio.toFixed(0)}× its market cap`);
+  // market makers on big healthy coins also trade back and forth, so the wallet signals only count
+  // when volume is already outsized for the coin's size (wash trading's whole point is fake volume)
+  if (ratio < 3) { top5Share = 0; roundTripShare = 0; }
   if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
   if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
   if (ratio >= 50 || why.length >= 2) out.push(`Looks like wash trading: ${why.join(", ")}. The volume is likely fake.`);
