@@ -9,7 +9,7 @@ import { setup, sql } from "../_lib/db.js";
 export const maxDuration = 300;
 
 const KEEP_H = 26;          // the coin page fills its 24h view from saved trades, so keep a bit more than a day
-const STEP_H = 3;           // hours of trades moved per statement
+const STEP_H = 8;           // hours of trades moved per statement (each batch scans the table once: no index on time)
 const BUDGET_MS = 240_000;  // stop starting new batches after this
 
 function allowed(req: VercelRequest) {
@@ -23,12 +23,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!sql) return res.status(200).json({ skipped: "No database connected." });
   await setup();
   const t0 = Date.now(), cutoff = Date.now() - KEEP_H * 3600e3;
+  const errors: string[] = [];
+  const run = (q: string) => sql!.query(q).catch((e) => { errors.push(`${q.slice(0, 40)}: ${(e as Error).message}`); console.error(q, e); });
+
+  // Deleted rows only free space inside the trades table, and only after VACUUM. When the project is at its
+  // size limit, the folded totals (a different table) can't grow until space is actually released, so first:
+  // vacuum, then rebuild the trades indexes, which shrink to fit the rows that are left and free the rest.
+  const freeUp = async () => {
+    await run(`VACUUM (ANALYZE) trades`);
+    for (const [name, cols] of [["trades_mint", "mint, at"], ["trades_wallet", "wallet, at"]]) {
+      await run(`DROP INDEX IF EXISTS ${name}`);
+      await run(`CREATE INDEX IF NOT EXISTS ${name} ON trades (${cols})`);
+    }
+  };
+  await freeUp();
   let moved = 0, batches = 0;
-  while (Date.now() - t0 < BUDGET_MS) {
-    const [o]: any = await sql.query(`SELECT min(at) AS at FROM trades`);
-    const oldest = o?.at ? Date.parse(o.at) : null;
-    if (oldest == null || oldest >= cutoff) break;
-    const upto = new Date(Math.min(cutoff, oldest + STEP_H * 3600e3)).toISOString();
+  const [o]: any = await sql.query(`SELECT min(at) AS at FROM trades`);
+  let cursor = o?.at ? Date.parse(o.at) : null;
+  while (cursor != null && cursor < cutoff && Date.now() - t0 < BUDGET_MS) {
+    cursor = Math.min(cutoff, cursor + STEP_H * 3600e3);
+    const upto = new Date(cursor).toISOString();
     const [r]: any = await sql.query(
       `WITH moved AS (DELETE FROM trades WHERE at < $1 RETURNING *),
        px AS (
@@ -61,12 +75,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
          RETURNING 1)
        SELECT (SELECT count(*) FROM moved) AS moved, (SELECT count(*) FROM ins) AS rows`,
       [upto],
-    );
-    moved += Number(r?.moved ?? 0); batches++;
+    ).catch((e) => { errors.push(`batch: ${(e as Error).message}`); console.error("compact batch", e); return [null]; });
+    if (!r) break;
+    moved += Number(r.moved ?? 0); batches++;
   }
-  // make the freed space reusable right away (doesn't shrink the file, but stops growth)
-  if (moved) await sql.query(`VACUUM (ANALYZE) trades`).catch(() => {});
+  // release what this run deleted, so the next run (and new trades) have room
+  if (moved > 50_000) await freeUp();
   const [z]: any = await sql.query(`SELECT pg_size_pretty(pg_database_size(current_database())) AS db,
     pg_size_pretty(pg_total_relation_size('trades')) AS trades, pg_size_pretty(pg_total_relation_size('wallet_coin_seen')) AS seen`);
-  return res.status(200).json({ moved, batches, ms: Date.now() - t0, size: z });
+  return res.status(200).json({ moved, batches, ms: Date.now() - t0, size: z, errors });
 }
