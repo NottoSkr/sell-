@@ -1,0 +1,72 @@
+// GET /api/cron/compact — runs every hour (vercel.json).
+// Keeps the database inside Neon's free storage. Raw trades older than KEEP_H are folded into wallet_coin_seen
+// (one row per wallet per coin: totals, counts, first/last times) and then deleted. Wallet track records read
+// both, so nothing a record shows is lost. Each batch is one SQL statement, so a batch is either fully moved
+// or not at all (never counted twice). The latest price per coin is kept on `tokens` for valuing old bags.
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { setup, sql } from "../_lib/db.js";
+
+export const maxDuration = 300;
+
+const KEEP_H = 26;          // the coin page fills its 24h view from saved trades, so keep a bit more than a day
+const STEP_H = 3;           // hours of trades moved per statement
+const BUDGET_MS = 240_000;  // stop starting new batches after this
+
+function allowed(req: VercelRequest) {
+  const secret = process.env.CRON_SECRET;
+  if (secret) return req.headers.authorization === `Bearer ${secret}`;
+  return String(req.headers["user-agent"] ?? "").startsWith("vercel-cron");
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (!allowed(req)) return res.status(401).json({ error: "Not allowed." });
+  if (!sql) return res.status(200).json({ skipped: "No database connected." });
+  await setup();
+  const t0 = Date.now(), cutoff = Date.now() - KEEP_H * 3600e3;
+  let moved = 0, batches = 0;
+  while (Date.now() - t0 < BUDGET_MS) {
+    const [o]: any = await sql.query(`SELECT min(at) AS at FROM trades`);
+    const oldest = o?.at ? Date.parse(o.at) : null;
+    if (oldest == null || oldest >= cutoff) break;
+    const upto = new Date(Math.min(cutoff, oldest + STEP_H * 3600e3)).toISOString();
+    const [r]: any = await sql.query(
+      `WITH moved AS (DELETE FROM trades WHERE at < $1 RETURNING *),
+       px AS (
+         UPDATE tokens SET last_price = x.price, last_price_at = x.at
+         FROM (SELECT DISTINCT ON (mint) mint, price, at FROM moved WHERE price > 0 ORDER BY mint, at DESC) x
+         WHERE tokens.mint = x.mint AND (tokens.last_price_at IS NULL OR tokens.last_price_at < x.at)
+         RETURNING 1),
+       per AS (
+         SELECT wallet, mint,
+           coalesce(sum(usd) FILTER (WHERE side = 'b'), 0) AS bought,
+           coalesce(sum(usd) FILTER (WHERE side = 's'), 0) AS sold,
+           coalesce(sum(usd / price) FILTER (WHERE side = 'b' AND price > 0), 0) AS tok_in,
+           coalesce(sum(usd / price) FILTER (WHERE side = 's' AND price > 0), 0) AS tok_out,
+           count(*) FILTER (WHERE side = 'b') AS buys,
+           count(*) FILTER (WHERE side = 's') AS sells,
+           min(at) FILTER (WHERE side = 'b') AS first_buy,
+           min(at) FILTER (WHERE side = 's') AS first_sell,
+           min(age_h) FILTER (WHERE side = 'b') AS entry_age,
+           min(at) AS first_at, max(at) AS last_at
+         FROM moved GROUP BY wallet, mint),
+       ins AS (
+         INSERT INTO wallet_coin_seen AS w SELECT * FROM per
+         ON CONFLICT (wallet, mint) DO UPDATE SET
+           bought = w.bought + EXCLUDED.bought, sold = w.sold + EXCLUDED.sold,
+           tok_in = w.tok_in + EXCLUDED.tok_in, tok_out = w.tok_out + EXCLUDED.tok_out,
+           buys = w.buys + EXCLUDED.buys, sells = w.sells + EXCLUDED.sells,
+           first_buy = LEAST(w.first_buy, EXCLUDED.first_buy), first_sell = LEAST(w.first_sell, EXCLUDED.first_sell),
+           entry_age = LEAST(w.entry_age, EXCLUDED.entry_age),
+           first_at = LEAST(w.first_at, EXCLUDED.first_at), last_at = GREATEST(w.last_at, EXCLUDED.last_at)
+         RETURNING 1)
+       SELECT (SELECT count(*) FROM moved) AS moved, (SELECT count(*) FROM ins) AS rows`,
+      [upto],
+    );
+    moved += Number(r?.moved ?? 0); batches++;
+  }
+  // make the freed space reusable right away (doesn't shrink the file, but stops growth)
+  if (moved) await sql.query(`VACUUM (ANALYZE) trades`).catch(() => {});
+  const [z]: any = await sql.query(`SELECT pg_size_pretty(pg_database_size(current_database())) AS db,
+    pg_size_pretty(pg_total_relation_size('trades')) AS trades, pg_size_pretty(pg_total_relation_size('wallet_coin_seen')) AS seen`);
+  return res.status(200).json({ moved, batches, ms: Date.now() - t0, size: z });
+}
