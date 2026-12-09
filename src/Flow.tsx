@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
-import { openWallet, setCurrentCoin } from "./WalletRecord";
+import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
 import { findLinked, linkedText, verdict } from "./edge";
 
@@ -290,6 +290,17 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       .map(([k, word]) => [n(k), word] as const).filter(([c]) => c > 0);
   }, [linked, linkedLabels]);
   const liveHolders = useLiveHolders(mint, meta?.pool);
+  // the creator's wallet: how much they still hold (CoinGecko) and what they've done in our 24h trade feed
+  const devRead = useMemo(() => {
+    const d = about?.dev;
+    if (!d) return null;
+    let bought = 0, sold = 0, sells = 0;
+    for (const t of trades) if (t.w === d) { if (t.k === "s") { sold += t.usd; sells++; } else bought += t.usd; }
+    const hold = about?.devPct != null ? `Dev holds ${about.devPct < 0.1 ? "0" : about.devPct.toFixed(1)}%` : "Dev wallet found";
+    const did = sold > 0 ? `sold ${usd(sold)} (${sells}×) in ${meta?.complete ? "24h" : `the last ${meta?.coveredHours.toFixed(1)}h`}`
+      : bought > 0 ? `bought ${usd(bought)} more, no sells` : "no dev trades seen";
+    return { text: `${hold} · ${did}.`, bad: sold > 0 || (about?.devPct ?? 0) >= 10 };
+  }, [about?.dev, about?.devPct, trades, meta?.complete, meta?.coveredHours]);
   const quick = useMemo(() => verdict({
     windows: stats,
     ageMs: meta?.launched ? Date.now() - meta.launched : null,
@@ -375,15 +386,23 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
 
       {(about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
         <div className="-mt-2 flex flex-wrap gap-1.5">
-          {about?.pump?.holderRewards && (
-            <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25"
-              title="Trading fees are paid out to holders several times an hour">🎁 Holder rewards · paid in {about.pairedWith?.symbol ?? "SOL"}</span>
-          )}
-          {about?.pairedWith && about.pairedWith.symbol !== "SOL" && (
-            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-300 ring-1 ring-inset ring-white/10">
-              Paired with {about.pairedWith.symbol === "USDC" ? "USDC" : `$${about.pairedWith.symbol}`}
-            </span>
-          )}
+          {(() => {
+            const pw = about?.pairedWith;
+            const tap = pw && pw.symbol !== "SOL" && pw.symbol !== "USDC" ? () => openCoin(pw.mint) : undefined;
+            const arrow = tap ? <span className="text-zinc-500"> ›</span> : null;
+            return (<>
+              {about?.pump?.holderRewards && (
+                <button onClick={tap} disabled={!tap} title="Trading fees are paid out to holders several times an hour"
+                  className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 enabled:active:bg-emerald-400/20">🎁 Holder rewards · paid in {pw?.symbol ?? "SOL"}{arrow}</button>
+              )}
+              {pw && pw.symbol !== "SOL" && (
+                <button onClick={tap} disabled={!tap}
+                  className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-300 ring-1 ring-inset ring-white/10 enabled:active:bg-white/10">
+                  Paired with {pw.symbol === "USDC" ? "USDC" : `$${pw.symbol}`}{arrow}
+                </button>
+              )}
+            </>);
+          })()}
         </div>
       )}
       {about?.description && (
@@ -415,7 +434,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
 
       {view === "overview" && (
         <div className="space-y-4">
-          {quick.lines.length > 0 && (
+          {(quick.lines.length > 0 || devRead) && (
             <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
               quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
               : quick.tone === "good" ? "bg-emerald-400/10 ring-emerald-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
@@ -423,6 +442,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                 {quick.tone === "bad" ? "🔴" : quick.tone === "warn" ? "🟡" : quick.tone === "good" ? "🟢" : "⚪"} Quick read
               </div>
               {quick.lines.map((l) => <p key={l} className="text-[15px] leading-snug text-zinc-100">{l}</p>)}
+              {devRead && (
+                <button onClick={() => openWallet(about!.dev!, "Dev (creator)")} className={`mt-1 block text-left text-[15px] font-semibold leading-snug ${devRead.bad ? "text-red-300" : "text-zinc-100"}`}>
+                  {devRead.text} <span className="text-zinc-500">›</span>
+                </button>
+              )}
             </div>
           )}
           {linked && (() => {
