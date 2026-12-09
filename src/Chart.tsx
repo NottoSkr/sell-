@@ -55,6 +55,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   const line = useRef<ISeriesApi<"Line"> | null>(null);
   const vol = useRef<ISeriesApi<"Histogram"> | null>(null);
   const raw = useRef<Raw[]>([]);
+  const shown = useRef<Raw[]>([]); // raw + flat filler candles for minutes with no trades, so the time axis is real
 
   const [tf, setTf] = useState<Tf>(() => (TFS.some(([k]) => k === store.get("cf-tf")) ? store.get("cf-tf") as Tf : "15m"));
   const [style, setStyle] = useState<"candles" | "line">(() => (store.get("cf-style") === "line" ? "line" : "candles"));
@@ -96,7 +97,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
     c.subscribeCrosshairMove((p) => {
       const t = p.time as number | undefined;
       touching.current = t != null;
-      setHover(t == null ? null : raw.current.find((r) => r[0] === t) ?? null);
+      setHover(t == null ? null : shown.current.find((r) => r[0] === t) ?? null);
     });
     // scrolled back to the oldest loaded candle: fetch the page before it (back to the coin's first candle)
     c.timeScale().subscribeVisibleLogicalRangeChange((r) => {
@@ -114,7 +115,15 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
   }, [style, useMcap]);
 
   const draw = () => {
-    const rows = raw.current;
+    // CoinGecko only returns candles for periods that had a trade. Fill quiet periods with flat candles at the
+    // last close (no volume), like pump.fun, so 15 candles on an hour-old coin still span the full hour.
+    const rows: Raw[] = [];
+    for (const r of raw.current) {
+      const prev = rows[rows.length - 1];
+      if (prev) for (let x = prev[0] + sec, n = 0; x < r[0] && n < 2000; x += sec, n++) rows.push([x, prev[4], prev[4], prev[4], prev[4], 0] as Raw);
+      rows.push(r);
+    }
+    shown.current = rows;
     const t = (r: Raw) => r[0] as UTCTimestamp;
     candle.current?.setData(rows.map((r) => ({ time: t(r), open: r[1] * k, high: r[2] * k, low: r[3] * k, close: r[4] * k })));
     line.current?.setData(rows.map((r) => ({ time: t(r), value: r[4] * k })));
@@ -203,7 +212,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
           bump((n) => n + 1);
           // open on the most recent ~150 candles (readable on a phone); "All" shows everything
           if (first) requestAnimationFrame(() => {
-            const n = raw.current.length, ts = chart.current?.timeScale();
+            const n = shown.current.length, ts = chart.current?.timeScale();
             if (!ts) return;
             // a new coin or timeframe always starts auto-fitted, even if the price side was stretched before
             chart.current?.priceScale("right").applyOptions({ autoScale: true });
@@ -313,7 +322,7 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
             ))}
           </div>
         )}
-        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); const n = raw.current.length; chart.current?.timeScale().setVisibleLogicalRange({ from: -6, to: n + 5 }); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
+        <button onClick={() => { chart.current?.priceScale("right").applyOptions({ autoScale: true }); const n = shown.current.length; chart.current?.timeScale().setVisibleLogicalRange({ from: -6, to: n + 5 }); }} className={`${pill(false)} ml-auto`} aria-label="Show the coin's whole life">⟲ Lifespan</button>
       </div>
     </div>
   );
