@@ -85,14 +85,72 @@ export function linkedText(l: Linked) {
 
 export type Verdict = { tone: "good" | "warn" | "bad" | "neutral"; lines: string[] };
 
+// ---------- red flags: wash trading, no real trading, airdropped holders ----------
+
+/**
+ * Hard warnings that go at the top of the Quick read. Each needs a clear, explainable signal:
+ *  - wash trading: 24h volume many times the market cap, and/or a handful of wallets doing most of the volume
+ *    while buying and selling back and forth (round-trips) so they end up holding about the same.
+ *  - dead: almost no money has changed hands, so there may be no one to sell to.
+ *  - airdropped: far more holders than wallets that ever bought (we have every trade since launch),
+ *    so most holders got tokens sent to them. Often used to fake "big names" in the top 10.
+ */
+export function redFlags(o: {
+  trades: Trade[]; vol24: number | null; mcap: number | null; ageMs: number | null;
+  holders: number | null; fromLaunch: boolean;
+}): string[] {
+  const out: string[] = [];
+  const { trades, vol24, mcap, ageMs, holders } = o;
+
+  // wash trading
+  const ratio = vol24 != null && mcap ? vol24 / mcap : 0;
+  let roundTripShare = 0, top5Share = 0;
+  if (trades.length >= 200) {
+    const by = new Map<string, { b: number; s: number }>();
+    let total = 0;
+    for (const t of trades) {
+      const x = by.get(t.w) ?? { b: 0, s: 0 };
+      if (t.k === "b") x.b += t.usd; else x.s += t.usd;
+      by.set(t.w, x); total += t.usd;
+    }
+    if (total > 0) {
+      const vols = [...by.values()].map((x) => x.b + x.s).sort((a, b) => b - a);
+      top5Share = vols.slice(0, 5).reduce((a, b) => a + b, 0) / total;
+      // wallets that both bought and sold, ending within 15% of flat
+      let rt = 0;
+      for (const x of by.values()) if (x.b > 0 && x.s > 0 && Math.abs(x.b - x.s) <= 0.15 * (x.b + x.s)) rt += x.b + x.s;
+      roundTripShare = rt / total;
+    }
+  }
+  const why: string[] = [];
+  if (ratio >= 20) why.push(`24h volume is ${ratio >= 100 ? Math.round(ratio) : ratio.toFixed(0)}× its market cap`);
+  if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
+  if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
+  if (ratio >= 50 || why.length >= 2) out.push(`Looks like wash trading: ${why.join(", ")}. The volume is likely fake.`);
+
+  // dead coin
+  if (vol24 != null && vol24 < 1000 && (ageMs == null || ageMs > 30 * 60e3))
+    out.push(`Almost no real trading: ${money(vol24)} in 24h. You may not be able to sell.`);
+
+  // airdropped holders
+  if (o.fromLaunch && holders != null && holders >= 50) {
+    const buyers = new Set(trades.filter((t) => t.k === "b").map((t) => t.w)).size;
+    if (holders >= 3 * Math.max(1, buyers))
+      out.push(`${holders.toLocaleString()} holders but only ${buyers} wallet${buyers === 1 ? "" : "s"} ever bought. Most holders were sent tokens (airdrop), so big names in the top 10 may not have bought.`);
+  }
+  return out;
+}
+
 export function verdict(o: {
   windows: Win[];              // 5m, 1h, 6h, 24h
   ageMs: number | null;        // how old the coin is
   top10Pct: number | null;     // % of supply held by the top 10 wallets
   holders7d: number | null;    // holder count change over 7 days (0.05 = +5%)
   linked: Linked | null;
+  red?: string[];              // hard warnings from redFlags(), always shown first
 }): Verdict {
   const bad: string[] = [], good: string[] = [], info: string[] = [];
+  const red = o.red ?? [];
   const { ageMs, top10Pct, holders7d, linked } = o;
 
   if (ageMs != null && ageMs < 864e5) {
@@ -118,7 +176,7 @@ export function verdict(o: {
   }
   if (linked?.status === "buying") info.push(`Possibly linked wallets are still buying.`);
 
-  const tone = bad.length >= 2 ? "bad" : bad.length === 1 ? "warn" : good.length ? "good" : "neutral";
-  // most important first: warnings, then good news, then neutral facts; three lines max
-  return { tone, lines: [...bad, ...good, ...info].slice(0, 3) };
+  const tone = red.length || bad.length >= 2 ? "bad" : bad.length === 1 ? "warn" : good.length ? "good" : "neutral";
+  // most important first: red flags, warnings, then good news, then neutral facts
+  return { tone, lines: [...red, ...[...bad, ...good, ...info].slice(0, red.length ? 2 : 3)] };
 }

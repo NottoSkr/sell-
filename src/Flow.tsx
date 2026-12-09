@@ -9,7 +9,7 @@ import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
-import { findLinked, linkedText, verdict } from "./edge";
+import { findLinked, linkedText, verdict, redFlags } from "./edge";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -301,13 +301,20 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       : bought > 0 ? `bought ${usd(bought)} more, no sells` : "no dev trades seen";
     return { text: `${hold} · ${did}.`, bad: sold > 0 || (about?.devPct ?? 0) >= 10 };
   }, [about?.dev, about?.devPct, trades, meta?.complete, meta?.coveredHours]);
+  const red = useMemo(() => redFlags({
+    trades, vol24: meta?.vol24 ?? null, mcap: mcNow ?? meta?.mcap ?? null,
+    ageMs: meta?.launched ? Date.now() - meta.launched : null,
+    holders: about?.holders ?? null,
+    fromLaunch: !!meta?.launched && trades.length > 0 && trades[trades.length - 1].t <= meta.launched + 10 * 60e3,
+  }), [trades, meta?.vol24, meta?.mcap, meta?.launched, mcNow, about?.holders]);
   const quick = useMemo(() => verdict({
     windows: stats,
     ageMs: meta?.launched ? Date.now() - meta.launched : null,
     top10Pct: liveHolders?.top10Pct ?? insights.data?.holders?.top10Pct ?? null, // same number as the Holders tab
     holders7d: insights.data?.holdersChart?.change7d ?? null,
     linked,
-  }), [stats, meta?.launched, insights.data, linked, liveHolders?.top10Pct]);
+    red,
+  }), [red, stats, meta?.launched, insights.data, linked, liveHolders?.top10Pct]);
   const [showLinked, setShowLinked] = useState(false);
 
   const alert = useMemo(() => {
