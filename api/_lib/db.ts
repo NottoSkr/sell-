@@ -78,6 +78,26 @@ export function setup() {
       funded_at timestamptz,
       checked_at timestamptz NOT NULL DEFAULT now()
     )`);
+    // compacted history: one row per wallet per coin for trades older than ~a day (see api/cron/compact.ts),
+    // so wallet track records keep growing without keeping every raw trade forever
+    await sql.query(`CREATE TABLE IF NOT EXISTS wallet_coin_seen (
+      wallet text NOT NULL,
+      mint text NOT NULL,
+      bought double precision NOT NULL DEFAULT 0,
+      sold double precision NOT NULL DEFAULT 0,
+      tok_in double precision NOT NULL DEFAULT 0,
+      tok_out double precision NOT NULL DEFAULT 0,
+      buys integer NOT NULL DEFAULT 0,
+      sells integer NOT NULL DEFAULT 0,
+      first_buy timestamptz,
+      first_sell timestamptz,
+      entry_age double precision,
+      first_at timestamptz,
+      last_at timestamptz,
+      PRIMARY KEY (wallet, mint)
+    )`);
+    await sql.query(`ALTER TABLE tokens ADD COLUMN IF NOT EXISTS last_price double precision`);
+    await sql.query(`ALTER TABLE tokens ADD COLUMN IF NOT EXISTS last_price_at timestamptz`);
   })().catch((e) => { ready = null; throw e; });
   return ready;
 }

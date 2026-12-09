@@ -32,7 +32,7 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
   await setup(); // make sure the tables exist before reading
   const rows: any[] = await sql.query(
     `WITH t AS (SELECT * FROM trades WHERE wallet = ANY($1::text[])),
-     per AS (
+     raw AS (
        SELECT wallet, mint,
          coalesce(sum(usd) FILTER (WHERE side = 'b'), 0) AS bought,
          coalesce(sum(usd) FILTER (WHERE side = 's'), 0) AS sold,
@@ -45,10 +45,20 @@ export async function records(wallets: string[]): Promise<Map<string, { rec: Wal
          min(age_h) FILTER (WHERE side = 'b') AS entry_age,
          min(at) AS first_at, max(at) AS last_at
        FROM t GROUP BY wallet, mint),
+     both_ AS (
+       SELECT * FROM raw
+       UNION ALL
+       SELECT wallet, mint, bought, sold, tok_in, tok_out, buys, sells, first_buy, first_sell, entry_age, first_at, last_at
+       FROM wallet_coin_seen WHERE wallet = ANY($1::text[])),
+     per AS (
+       SELECT wallet, mint, sum(bought) AS bought, sum(sold) AS sold, sum(tok_in) AS tok_in, sum(tok_out) AS tok_out,
+         sum(buys) AS buys, sum(sells) AS sells, min(first_buy) AS first_buy, min(first_sell) AS first_sell,
+         min(entry_age) AS entry_age, min(first_at) AS first_at, max(last_at) AS last_at
+       FROM both_ GROUP BY wallet, mint),
      last AS (
        SELECT DISTINCT ON (mint) mint, price FROM trades
        WHERE mint IN (SELECT mint FROM per) AND price > 0 ORDER BY mint, at DESC)
-     SELECT per.*, last.price AS last_price, tokens.symbol, tokens.image
+     SELECT per.*, coalesce(last.price, tokens.last_price) AS last_price, tokens.symbol, tokens.image
      FROM per LEFT JOIN last USING (mint) LEFT JOIN tokens USING (mint)`,
     [wallets],
   );
