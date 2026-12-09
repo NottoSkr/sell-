@@ -219,8 +219,9 @@ function holderTags(rows: LiveHolders["rows"], trades: Trade[], launched: number
         const tot = (p.unreal ?? 0) + (p.real ?? 0);
         if (Math.abs(tot) >= 1) tags.push({ text: `${tot >= 0 ? "up" : "down"} ${money(Math.abs(tot))}`, tone: tot >= 0 ? "good" : "bad" });
       }
+      if ((r as { feedOnly?: boolean }).feedOnly && !p.buys && !p.sells) tags.push({ text: "never bought · got tokens by transfer", tone: "warn" });
       if (p.buys != null && p.buys > 0) tags.push({ text: `bought ${p.buys}×`, tone: "muted" });
-      if (p.sells != null) tags.push(p.sells > 0 ? { text: `sold ${p.sells}×`, tone: "muted" } : { text: "hasn’t sold", tone: "info" });
+      if (p.sells != null && (p.buys || p.sells)) tags.push(p.sells > 0 ? { text: `sold ${p.sells}×`, tone: "muted" } : { text: "hasn’t sold", tone: "info" });
     }
     out.set(r.w, tags);
   }
@@ -246,6 +247,20 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
   trades: Trade[]; launched: number | null; dev: string | null; count: number | null; mint: string; onRefresh?: () => void;
 }) {
   const { d: liveCount, busy: counting, refresh: recount } = useHolderCount(mint);
+  // CoinGecko has no per-holder trading data for very new coins. When our feed has every trade since launch,
+  // fill each holder's buys/sells/$ in from it, so the rows aren't bare.
+  const feedFromLaunch = launched != null && trades.length > 0 && trades[trades.length - 1].t <= launched + 10 * 60e3;
+  live = useMemo(() => {
+    if (!live || !feedFromLaunch) return live;
+    return { ...live, rows: live.rows.map((r) => {
+      if (r.pnl || r.label === "LP") return r;
+      let buys = 0, sells = 0, bUsd = 0, sUsd = 0, bTok = 0;
+      for (const t of trades) if (t.w === r.w) {
+        if (t.k === "b") { buys++; bUsd += t.usd; if (t.p) bTok += t.usd / t.p; } else { sells++; sUsd += t.usd; }
+      }
+      return { ...r, feedOnly: true, pnl: { avgBuy: bTok > 0 ? bUsd / bTok : null, buys, sells, unreal: null, real: null, boughtTok: null, soldTok: null, boughtUsd: buys ? bUsd : null, soldUsd: sells ? sUsd : null } };
+    }) };
+  }, [live, feedFromLaunch, trades]);
   const ownerList = (live?.rows ?? []).filter((r) => r.label !== "LP").map((r) => r.w);
   const funders = useHolderFunders(ownerList);
   const mlabels = useHolderLabels(ownerList, mint);
