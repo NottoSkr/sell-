@@ -1,8 +1,10 @@
 # coinfyi
 
-Live tape for Solana memecoin traders.
+The trading terminal that gives retail traders an edge.
 
-See who’s really moving any Solana coin: every buy and sell on the main pool, net money flow, known KOL and whale tags, and a warning when money and price disagree. Paste a wallet to check whether you can actually exit your bags, with risk flags and an exit estimate from pool depth. Then swap on Jupiter if you decide to.
+Other terminals show you the price. CoinFYI tells you whether that price is even real, and whether you can actually exit.
+
+Paste a Solana coin. You get the live tape, the wallets behind the trades, the top holders, and a plain-language warning when the market cap on screen cannot be sold. Paste a wallet. My Bags prices every holding against the cash in its pool and says whether selling the bag would trap you. If you still want to trade, Buy and Sell open Jupiter in the app and you sign the swap yourself.
 
 **Live app:** [https://coinfyi.xyz](https://coinfyi.xyz)
 **Repo:** [https://github.com/NottoSkr/sell-](https://github.com/NottoSkr/sell-)
@@ -11,6 +13,32 @@ Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail
 
 On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) / [Coingecko API](https://www.coingecko.com/en/api). Follows the [Coingecko attribution guide](https://brand.coingecko.com/resources/attribution-guide). Not financial advice.
 
+## Whether the price is real
+
+The scam check is the edge. It sits on the coin page under the price, and on My Bags: on the row, and again when you open the exit check. Three levels:
+
+- **Likely a scam.** The displayed cap cannot be real, or selling may be blocked.
+- **High risk.** The cap is far above the cash in the pool. That price is easy to print and hard to sell into.
+- **Risk warning.** Something is off. Read it before you buy or try to sell.
+
+What it catches, in plain language:
+
+- **Fake market cap.** The number on screen is many times the dollars sitting in the pool, and the coin’s oldest pool is still under 30 days. A pool under a week old whose cap is hundreds of times the cash is called a scam on its own.
+- **Sybil splits.** Several of the biggest wallets hold almost the same amount, so a tiny top-10 looks healthy because the supply was split on purpose.
+- **Transferred-in bags.** A top holder has far more tokens than they ever bought. The bag was sent to them.
+- **Drained side pools.** Another pool traded hard in the last day and now has almost nothing left.
+- **Bot-like buys.** Tens of thousands of tiny buys, and far fewer sells.
+- **Freeze authority.** The creator can freeze your tokens so you cannot move or sell them. Wrapped SOL, USDC, and USDT are skipped.
+- **Honeypot.** CoinGecko flags the coin: buys can go through while sells are blocked.
+
+Identical holders, transferred bags, drained pools, and bot-like buys only count once the cap is already far above the pool. A normal new coin with a bundle, an extra empty pool, or a hot open does not get a banner. No website, and an open mint authority, are extra lines on a banner that is already showing. They do not start one.
+
+**Example: UNITED GOLD RESERVE ($AU79).** Mint `dzs7u3RWCYPg9d5qM9CaJsKso5c4nkKaT95P6Hspump`, read on 10 Dec 2026. The screen showed about a **$978M** market cap. The main pool held about **$2.0M** (about **485×**), and about **0.10%** of supply. Nine of the top wallets each held about **0.04%**. One of them held about **$435K** after buying **$8** and selling **$861**. Another pool had traded about **$2.8M** and was empty. About **35,000** buys against about **10,000** sells, around **$23** a trade. The pool was hours old, with no website or socials. CoinFYI labels it **Likely a scam**.
+
+**What stays quiet.** SOL, JUP, and BONK do not get this banner. JUP and BONK can look expensive next to any one pool, because their liquidity is years old and split across many pools. The cap check only runs while the oldest pool is under 30 days. A normal pump.fun coin, with the cap close to the cash in the pool and holders of different sizes, stays quiet too.
+
+It is a pattern check, not a guarantee.
+
 ## Features
 
 - **One box for coins and wallets.** Paste a Solana coin to watch it, or a wallet to open its track record. coinfyi tells them apart (a CoinGecko token lookup that comes back empty means it's a wallet).
@@ -18,11 +46,11 @@ On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) / [Coin
 - **Price and chart.** Current price, market cap and 24h change at the top of every coin. The chart is built with TradingView Lightweight Charts on Coingecko's pool OHLCV candles: market cap or price, candles or line, 1m / 5m / 15m / 1H / 4H / 1D, full screen, and it updates live from the trade stream between refreshes. A slim coin bar (logo, price, MC, change) stays pinned under the header while you scroll. Holdings in My Bags show price per token.
 - **Clean coin page.** Header, chart, Buy / Sell, then five sections — Overview · Traders · Holders · Trades · About — and only the one you tap is shown.
 - **Quick read.** A one-to-three line verdict on each coin, worst news first: brand new, top-10 concentration, holders growing or shrinking, sellers outweighing buyers.
-- **Scam warning.** A banner on the coin and on My Bags when the displayed market cap can't be real. It fires on a young pool whose cap is tens or hundreds of times the cash in the pool, then adds plain-language reasons when the top holders all hold the same amount, a top holder was sent their bag, another pool traded hard and is now empty, or the buy count looks like bots. Missing socials, mint authority, and freeze authority are included when the banner is already up. Normal pump.fun coins (cap within ~80× the pool, varied holders) and established coins stay quiet. Honeypot and freeze authority warn on their own.
+- **Scam check.** The banner in [Whether the price is real](#whether-the-price-is-real): fake cap, identical holders, transferred-in bags, drained side pools, bot-like buys, freeze authority, and honeypots. Shown on the coin and in the My Bags exit check.
 - **Possibly linked wallets → really linked?** coinfyi flags groups of 3+ wallets that buy the same size within 2 seconds of each other, with what they put in, took out, still hold, and whether they're buying, holding or selling now. One tap on **Check if they're really linked** traces who sent each wallet its first SOL; wallets with the same (non-exchange) funder are grouped and color-coded. Funders are saved for good, so each wallet is traced once.
 - **About tab.** The coin's own description and links (website, X, Telegram, Discord), plus mint and freeze authority, creator holdings, bonding-curve status, GeckoTerminal score and categories, from Coingecko token info.
 - **Wallet names.** Wherever a wallet appears it shows a name when one is known — our hand-checked trader list, Coingecko trader labels, or the wallet's pump.fun username (best-effort, saved once found) — otherwise the short address.
-- **Trending ticker.** A slim row under the header with the top 10 trending Solana coins over 24h (price and 24h change). Tap one to open it. SOL and stablecoins are skipped.
+- **Trending ticker.** A slim row under the header with the top 10 trending Solana coins (price and change). Tap the flame to switch 1h / 6h / 24h. Tap a coin to open it. SOL and stablecoins are skipped.
 - **Net flow.** Dollars bought minus sold over 5 minutes, 1 hour, 6 hours, and 24 hours, with a buy/sell share bar, unique wallets in vs out, and the price change over the same window.
 - **Money-vs-price warning.** If buyers are up net but price is down, or sellers are out net but price is up, the UI says so in plain language (for example: lots of small sells soaking up a few big buys). Shown when the 1h or 6h window has at least 10 trades and the disagreement is more than 1%.
 - **KOL and whale tags.** A hand-verified list of known traders (checked against each wallet’s public Pump.fun profile) is labeled on the tape. Helius tags top holders (share of supply), brand-new or barely used wallets, and repeat buyers.
@@ -35,13 +63,13 @@ On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com) / [Coin
 - **Wallet track records.** Click a wallet anywhere to see total profit, coins won, early buys (first hour of a coin), typical hold time, and a coin-by-coin result. Coins are tappable and open on the Watch screen. Where Coingecko's full trader list has the wallet, its complete numbers are used (marked “✓ full history”); otherwise it's built from trades coinfyi has saved, and the UI says so. **Watch** a wallet and its swaps on any coin are collected every 15 minutes.
 - **Installable.** A lightweight PWA so you can add coinfyi to your home screen.
 
-**Data window:** the live tape covers the last 24 hours (or fewer, if the token is so active that 12 pages of 300 trades don’t reach 24h — the UI shows “full 24h” or “last Xh”). A Neon database stores every trade coinfyi sees, and a 15-minute cron also collects trades on trending Solana coins, so wallet records can grow beyond a single session. That history starts from 3 Dec 2026 and is still being built.
+**Data window:** the live tape covers the last 24 hours, or fewer if the coin is so active that 30 pages of 300 trades don’t reach 24h. The coin page says “in 24h” when the window is complete and “in X.Xh” when it is not. A Neon database stores every trade coinfyi sees, and a 15-minute cron also collects trades on trending Solana coins, so wallet records can grow beyond a single session. That history starts from 3 Dec 2026 and is still being built.
 
 ## Track
 
 Entered in **Long Tail: Trading & Financial Markets with Coingecko Data**.
 
-coinfyi is a tool for Solana memecoin traders to see who is actually buying and selling, whether price agrees with the money, whether a bag can be exited, and what risk flags sit on the token — then to size or execute a swap. Numbers are taken from Coingecko onchain data and Solana RPC; exit impact is shown as an estimate; track records disclose their limited sample.
+coinfyi is a trading terminal for retail Solana traders. Other terminals show the price. This one says whether that price is real and whether a bag can actually be exited — who is buying and selling, whether the cap matches the cash in the pool, and an exit estimate from pool depth — then a Jupiter swap if you decide to act. Numbers come from the CoinGecko onchain API and Solana RPC. Exit impact is an estimate. The scam banner is a pattern check. Track records disclose their limited sample.
 
 ## Setup
 
@@ -108,7 +136,8 @@ Copy `.env.example` to `.env.local` for local development. On Vercel, set the sa
 | Name | Required | Where it is read | Purpose |
 | --- | --- | --- | --- |
 | `COINGECKO_API_KEY` | Yes | Server (`api/_lib/cg.ts`) | Coingecko Pro API key, sent as `x-cg-pro-api-key`. Used for every onchain call. |
-| `HELIUS_API_KEY` | Yes | Server (`api/bags.ts`, `api/tags.ts`, `api/holders.ts`, `api/_lib/funders.ts`, `api/_lib/walletSwaps.ts`) | Helius mainnet RPC key: wallet holdings, live top holders, wallet age, wallet funders, and watched-wallet swaps. |
+| `HELIUS_API_KEY` | Yes | Server (`api/bags.ts`, `api/tags.ts`, `api/holders.ts`, `api/_lib/funders.ts`, `api/_lib/walletSwaps.ts`, `api/_lib/riskLoad.ts`) | Helius mainnet RPC key: wallet holdings, live top holders (including the scam check), wallet age, wallet funders, and watched-wallet swaps. |
+| `MOBULA_API_KEY` | No | Server (`api/wallet-labels.ts`) | Mobula labels on holders and linked wallets (bundler, sniper, insider, and similar). Estimates from on-chain behavior, not proof. If unset, those labels are skipped and the rest of the app works. |
 | `DATABASE_URL` | No | Server (`api/_lib/db.ts`) | Neon Postgres connection string. If unset, trade saving and track records are skipped and the rest of the app works as before. |
 | `CRON_SECRET` | No | Server (`api/cron/collect.ts`) | If set, the collector requires `Authorization: Bearer $CRON_SECRET`. |
 | `VITE_JUP_REFERRAL` | No | Client (`src/swap.ts`) | Jupiter referral account. If unset, swaps have no coinfyi fee. |
@@ -144,13 +173,14 @@ The key stays on the server (`COINGECKO_API_KEY`). The browser talks only to coi
 
 Derived features that still rest on this data:
 
+- **Scam check** compares market cap (or fully diluted value, when CoinGecko has no market cap) to pool reserves, reads every pool on the coin, and checks whether top holders actually bought what they hold. Holder lists come from Helius. See [Whether the price is real](#whether-the-price-is-real).
 - **Money-vs-price warning** compares net USD flow to the price change implied by trade prices in the same window.
 - **Exit estimates** use the top pool’s `reserve_in_usd` (or the token’s `total_reserve_in_usd`) with a constant-product approximation: about half the reserve sits on the side you sell into; selling `V` into depth `D` moves price by roughly `V / (D + V)`.
 - **Wallet track records** are computed from trades originally fetched from the pool-trades endpoint and saved to Postgres, including token age at the time of the trade.
 
 The chart is drawn with TradingView Lightweight Charts (open source) from the OHLCV endpoint above.
 
-Other APIs (Helius, Jupiter) are supplementary. They do not replace Coingecko for prices, trades, pools, or token info.
+Other APIs (Helius, Mobula, Jupiter) are supplementary. They do not replace CoinGecko for prices, trades, pools, or token info. Mobula adds wallet labels. Jupiter is the swap.
 
 ## How Solana is used
 
@@ -195,6 +225,8 @@ Short timeline (America/New_York):
 - **5 Dec** — Polish pass; 1h / 6h / 24h trending switch; full coin names; all-time top traders, top holders, and holder-count trend from Coingecko.
 - **6 Dec** — Full wallet history from Coingecko's complete trader lists; wallet names; watch any wallet (its swaps on every coin get collected); Vercel Analytics; bigger chart with full screen.
 - **7 Dec** — Quick read and possibly-linked-wallets detector; OpenAEO audit and a crawlable homepage, FAQ, `/can-i-sell/` page, sitemap and `llms.txt`; own chart on Coingecko OHLCV (market cap / price, candles / line); About tab; five-section coin page; one box for coins or wallets; live on-chain top holders; pump.fun usernames; **Check if they're really linked** (wallet funders); tappable coins on wallet pages.
+- **8 Dec** — Mobula labels on holders and linked wallets (bundler, sniper, insider, and similar). Estimates, not proof.
+- **10 Dec** — Scam check: fake market cap versus pool cash, identical holder splits, transferred-in bags, drained side pools, bot-like buys, freeze authority, and honeypots. Shown on the coin page and in the My Bags exit check. AU79 (`dzs7u3RWCYPg9d5qM9CaJsKso5c4nkKaT95P6Hspump`) is the case it was tuned on.
 
 ## Roadmap
 
@@ -204,7 +236,7 @@ Short timeline (America/New_York):
 
 ## Stack
 
-Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel. Data: Coingecko onchain API (REST + WebSocket) and Helius. Charts: TradingView Lightweight Charts. Optional Neon Postgres for trade history, wallet names and wallet funders. Swaps via the Jupiter Plugin.
+Vite + React + TypeScript + Tailwind. Serverless functions in `api/` on Vercel. Data: CoinGecko onchain API (REST + WebSocket), Helius, and optional Mobula wallet labels. Charts: TradingView Lightweight Charts. Optional Neon Postgres for trade history, wallet names and wallet funders. Swaps via the Jupiter Plugin.
 
 ## License
 
