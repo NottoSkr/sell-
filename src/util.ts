@@ -4,10 +4,10 @@
 export const isAddress = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.trim());
 
 /** Fetch JSON and turn any failure into a plain-English error. */
-export async function getJson<T = any>(url: string): Promise<T> {
+export async function getJson<T = any>(url: string, init?: RequestInit): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url);
+    r = await fetch(url, init);
   } catch {
     throw new Error("Couldn’t reach coinfyi. Check your connection and try again.");
   }
