@@ -4,7 +4,7 @@
 
 ## What it does
 - Whole-wallet exit check: every coin in a Solana wallet, its value, its main pool's depth, the most you could sell before a 5% price drop, and a label: Easy exit, Sell in pieces, Exit trap, or No exit. Estimates from pool depth, not quotes.
-- Coin view: live trade stream, biggest buyers and sellers, top traders by all-time realized profit (from CoinGecko), holders and top-10 share, 7-day holder change, and wallets that may be linked (3+ wallets buying the same size within 2 seconds).
+- Coin view: live trade stream, biggest buyers and sellers, top traders by all-time realized profit (from CoinGecko), holders and top-10 share, 7-day holder change, wallets that may be linked (3+ wallets buying the same size within 2 seconds), and a scam warning when a young coin's market cap is far above the cash in its pool.
 - Wallet records: a wallet's profit, coins won, and how early it buys. Users can watch wallets.
 
 ## Cost
