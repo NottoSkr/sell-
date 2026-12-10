@@ -83,8 +83,9 @@ const SYBIL_MIN = 5;
 const SYBIL_USD = 10_000;    // each lookalike bag, so a $50k bundle doesn't qualify
 const TRANSFER_X = 25;       // tokens held vs tokens ever bought
 const TRANSFER_USD = 5_000;
-const DRAIN_RESERVE = 500;
-const DRAIN_VOL = 100_000;
+// A side pool that traded hard and now has almost nothing left. Shared with the pool list.
+export const DRAIN_RESERVE = 500;
+export const DRAIN_VOL = 100_000;
 const SKEW_BUYS = 10_000;
 const SKEW_MULT = 3;
 const SKEW_AVG = 80;         // dollars per trade

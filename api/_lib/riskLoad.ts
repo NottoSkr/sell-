@@ -1,32 +1,8 @@
 // Gather the inputs for assessRisk from CoinGecko (pools, cap, authorities) and Helius (top holders).
 // Holder or side-pool failures degrade to a thinner check — a huge cap on a young pool still warns.
-import { cg, num, poolAddr } from "./cg.js";
+import { cg, num } from "./cg.js";
+import { isBasePool, toRiskPool } from "./poolBreakdown.js";
 import { assessRisk, type RiskHolder, type RiskPool, type RiskReport } from "./riskScore.js";
-
-function asPool(p: any): RiskPool | null {
-  const a = p?.attributes ?? {};
-  const address = poolAddr(String(p?.id ?? a.address ?? ""));
-  if (!address) return null;
-  const tx = a.transactions?.h24 ?? {};
-  const created = Date.parse(a.pool_created_at ?? "");
-  return {
-    address,
-    reserveUsd: num(a.reserve_in_usd) ?? 0,
-    volume24h: num(a.volume_usd?.h24) ?? 0,
-    buys24h: Number(tx.buys) || 0,
-    sells24h: Number(tx.sells) || 0,
-    createdAt: created > 0 ? created : null,
-  };
-}
-
-// "AU79 / SOL" → AU79 is the base. Quote-side pools (LTC / BTC) aren't this coin's market.
-function isBasePool(name: string | undefined, symbol: string): boolean {
-  if (!name || !symbol) return true;
-  const base = name.split("/")[0]?.trim().replace(/^\$/, "") ?? "";
-  const sym = symbol.trim().replace(/^\$/, "");
-  if (!base || !sym) return true;
-  return base.toLowerCase() === sym.toLowerCase();
-}
 
 async function rpc(method: string, params: unknown[]): Promise<any | null> {
   const key = process.env.HELIUS_API_KEY;
@@ -103,7 +79,7 @@ export async function loadRisk(mint: string): Promise<RiskReport> {
   const raw = [...(tokenJ?.included ?? []), ...(poolsJ?.data ?? [])];
   for (const p of raw) {
     if (p?.type && p.type !== "pool") continue;
-    const row = asPool(p);
+    const row = toRiskPool(p);
     if (!row) continue;
     const prev = merged.get(row.address);
     const name = p?.attributes?.name as string | undefined;
