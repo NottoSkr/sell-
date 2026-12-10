@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:risk": "node --experimental-strip-types scripts/test-risk.ts"
+    "test:risk": "node --experimental-strip-types scripts/test-risk.ts",
+    "test:pools": "node --experimental-strip-types scripts/test-pools.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
