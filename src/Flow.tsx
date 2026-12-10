@@ -220,7 +220,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
-  const [view, setView] = useState<"overview" | "traders" | "holders" | "trades" | "about">("overview");
+  const [view, setView] = useState<"overview" | "traders" | "holders" | "trades" | "liquidity" | "about">("overview");
   const [feed, setFeed] = useState<"live" | "big">("live");
   const [bigChart, setBigChart] = useState(false);
   const [span, setSpan] = useState<"all" | "today" | "buyers" | "sellers">("all");
@@ -440,10 +440,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       </div>
       {SWAP_FEE_NOTE && <p className="-mt-2 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
 
-      <div ref={tabsRef} className="grid scroll-mt-20 grid-cols-5 gap-1 rounded-xl bg-white/[0.03] p-1 text-[13px] font-semibold ring-1 ring-inset ring-white/[0.06]">
-        {([["overview", "Overview"], ["traders", "Traders"], ["holders", "Holders"], ["trades", "Trades"], ["about", "About"]] as const).map(([k, label]) => (
+      <div ref={tabsRef} className="grid scroll-mt-20 grid-cols-6 gap-0.5 rounded-xl bg-white/[0.03] p-0.5 text-[10px] font-semibold leading-none tracking-tight ring-1 ring-inset ring-white/[0.06]">
+        {([["overview", "Overview"], ["traders", "Traders"], ["holders", "Holders"], ["trades", "Trades"], ["liquidity", "Liquidity"], ["about", "About"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
-            className={`rounded-lg py-2 transition ${view === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>
+            className={`whitespace-nowrap rounded-lg px-0.5 py-2 transition ${view === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>
             {label}{k === "trades" && live ? " •" : ""}
           </button>
         ))}
@@ -502,8 +502,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             );
           })()}
           {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
-
-          <Pools mint={mint} />
 
           <div className={`grid gap-1.5 ${["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"][stats.length] ?? "grid-cols-4"}`}>
             {stats.map((s) => {
@@ -566,6 +564,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {feed === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
         </div>
       )}
+      {view === "liquidity" && <Pools mint={mint} />}
       {view === "about" && <About mint={mint} mcap={mcNow} launched={meta.launched ?? null} />}
 
     </section>

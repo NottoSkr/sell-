@@ -61,15 +61,15 @@ const age = (t: number) => {
 
 function gapText(pct: number): string {
   const a = Math.abs(pct) * 100;
-  if (a < 0.3) return "Same price as the main pool";
+  if (a < 0.3) return "Same price as main pool";
   const n = a < 10 ? a.toFixed(1) : a.toFixed(0);
-  return pct > 0 ? `${n}% above the main pool` : `${n}% under the main pool`;
+  return pct > 0 ? `Price ${n}% above main pool` : `Price ${n}% under main pool`;
 }
 
-function lockText(pct: number): { text: string; tone: "good" | "warn" | "muted" } {
-  if (pct >= 99) return { text: "LP locked", tone: "good" };
-  if (pct > 0) return { text: `LP locked ${Math.round(pct)}%`, tone: "warn" };
-  return { text: "LP not locked", tone: "muted" };
+function lockText(pct: number): string {
+  if (pct >= 99.5) return "LP locked: 100%";
+  if (pct > 0) return `LP locked: ${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`;
+  return "LP locked: 0%";
 }
 
 const LOUD_LIQ = 1_000;
@@ -118,33 +118,29 @@ export default function Pools({ mint }: { mint: string }) {
 
   if (data.kind === "curve") return <CurveCard data={data} />;
   if (data.kind === "none" || data.rows.length === 0) return (
-    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.06]">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Pools</div>
-      <p className="mt-1 text-[15px] leading-snug text-zinc-100">No DEX pool yet.</p>
-      <p className="mt-1 text-sm leading-snug text-zinc-400">Nothing is listed for this coin, so there isn’t liquidity to break down or a second price to compare.</p>
+    <div>
+      <p className="text-[15px] leading-snug text-zinc-100">No DEX pool yet.</p>
+      <p className="mt-1 text-sm leading-snug text-zinc-400">Nothing is listed for this coin.</p>
     </div>
   );
 
   const shown = pickRows(data.rows, open);
   const hidden = data.rows.length - shown.length;
-  const gaps = data.rows.filter((r) => r.gap === "off" || r.gap === "far").length;
   const one = data.rows.length === 1;
 
   return (
-    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.06]">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Pools</div>
-      <div className="mt-0.5 font-display text-[28px] font-bold leading-none text-zinc-50">{money(data.totalUsd)}</div>
+    <div>
+      <div className="font-display text-[28px] font-bold leading-none text-zinc-50">{money(data.totalUsd)}</div>
       <p className="mt-1 text-sm text-zinc-400">
-        {one ? "One pool. This is the whole market." : `Total liquidity across ${data.rows.length} pools, biggest first.`}
+        {one ? "One pool." : `Total liquidity across ${data.rows.length} pools, biggest first.`}
         {data.truncated && " A few tiny pools aren’t in this list."}
       </p>
-      {gaps > 0 && <GapNote rows={data.rows} total={data.totalUsd} n={gaps} />}
       {data.curve && data.curve.liquidityUsd >= 100 && (
-        <p className="mt-1 text-sm text-zinc-400">Plus {money(data.curve.liquidityUsd)} still sitting in the {data.curve.dex} bonding curve.</p>
+        <p className="mt-1 text-sm text-zinc-400">Plus {money(data.curve.liquidityUsd)} still in the {data.curve.dex} bonding curve.</p>
       )}
       {(data.otherCurves ?? 0) > 0 && (
         <p className="mt-1 text-sm text-zinc-500">
-          {data.otherCurves === 1 ? "1 other coin has" : `${data.otherCurves} other coins have`} a pump.fun curve priced in {data.symbol || "this coin"}. {data.otherCurves === 1 ? "That curve isn’t" : "Those curves aren’t"} counted in the total.
+          {data.otherCurves === 1 ? "1 other coin has" : `${data.otherCurves} other coins have`} a pump.fun curve priced in {data.symbol || "this coin"}. {data.otherCurves === 1 ? "That curve isn’t" : "Those curves aren’t"} in this total.
         </p>
       )}
 
@@ -166,55 +162,36 @@ export default function Pools({ mint }: { mint: string }) {
   );
 }
 
-function GapNote({ rows, total, n }: { rows: Row[]; total: number; n: number }) {
-  const gapUsd = rows.filter((r) => r.gap === "off" || r.gap === "far").reduce((s, r) => s + r.liquidityUsd, 0);
-  const share = total > 0 ? gapUsd / total : 0;
-  const noun = n === 1 ? "1 pool is" : `${n} pools are`;
-  const text = share >= 0.15
-    ? `${noun} 2% or more off the main pool — about ${Math.round(share * 100)}% of the liquidity. The price on screen isn’t the price in those pools.`
-    : `${noun} 2% or more off the main pool. They’re the smaller ones.`;
-  return <p className="mt-1.5 text-sm font-semibold text-amber-200">{text}</p>;
-}
-
 function PoolRow({ r, total, locksKnown }: { r: Row; total: number; locksKnown: boolean }) {
   const share = total > 0 ? (r.liquidityUsd / total) * 100 : 0;
-  const hot = r.gap === "far";
-  const off = r.gap === "off" || hot;
   const lock = locksKnown && r.lockedPct != null ? lockText(r.lockedPct) : null;
-  const lockTone = lock?.tone === "good" ? "text-emerald-300" : lock?.tone === "warn" ? "text-amber-200" : "text-zinc-400";
+  const shareLabel = share >= 10 ? share.toFixed(0) : share >= 1 ? share.toFixed(1) : share > 0 ? "<1" : "0";
   return (
-    <li className={`rounded-lg px-2.5 py-2 ring-1 ring-inset ${off ? "bg-amber-400/[0.06] ring-amber-400/25" : "bg-black/20 ring-white/[0.05]"}`}>
+    <li className="rounded-lg bg-black/20 px-2.5 py-2 ring-1 ring-inset ring-white/[0.05]">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{r.dex}</span>
-            {r.main && <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">Main</span>}
-            {r.drained && <span className="rounded-full bg-red-400/15 px-1.5 py-0.5 text-[10px] font-bold text-red-300">Almost empty</span>}
-            {off && <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${hot ? "bg-red-400/15 text-red-300" : "bg-amber-400/15 text-amber-200"}`}>Price gap</span>}
+            {r.main && <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-bold text-zinc-300">Main</span>}
           </div>
           <a href={`https://www.geckoterminal.com/solana/pools/${r.address}`} target="_blank" rel="noreferrer"
             className="mt-0.5 block truncate font-semibold text-zinc-100">{r.pair}</a>
         </div>
         <div className="shrink-0 text-right">
           <div className="num font-display text-base font-bold text-zinc-50">{money(r.liquidityUsd)}</div>
-          {share >= 1 && <div className="num text-[10px] text-zinc-500">{share >= 10 ? share.toFixed(0) : share.toFixed(1)}%</div>}
+          <div className="num text-[10px] text-zinc-500">{shareLabel}% of liquidity</div>
         </div>
       </div>
       <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.06]">
-        <div className={`h-full ${off ? "bg-amber-300/80" : "bg-emerald-400/80"}`} style={{ width: `${Math.max(1.5, Math.min(100, share))}%` }} />
+        <div className="h-full bg-zinc-300/80" style={{ width: `${Math.max(share > 0 ? 1.5 : 0, Math.min(100, share))}%` }} />
       </div>
       <div className="num mt-1.5 text-[11px] text-zinc-400">
-        {r.drained
-          ? <span className="text-amber-200">Traded {money(r.volume24h)} in 24h and now has almost nothing left.</span>
-          : <span>Vol {money(r.volume24h)} 24h{r.createdAt ? ` · ${age(r.createdAt)} old` : ""}{r.priceUsd != null ? ` · ${fmtPrice(r.priceUsd)}` : ""}</span>}
+        Vol {money(r.volume24h)} 24h{r.createdAt ? ` · ${age(r.createdAt)} old` : ""}{r.priceUsd != null ? ` · ${fmtPrice(r.priceUsd)}` : ""}
       </div>
-      {r.drained && r.priceUsd != null && (
-        <div className="num mt-0.5 text-[11px] text-zinc-500">{fmtPrice(r.priceUsd)}{r.createdAt ? ` · ${age(r.createdAt)} old` : ""}</div>
-      )}
       {r.gapPct != null && r.gap !== "main" && (
-        <div className={`mt-0.5 text-[12px] font-semibold ${hot ? "text-red-300" : off ? "text-amber-200" : "text-zinc-400"}`}>{gapText(r.gapPct)}</div>
+        <div className="mt-0.5 text-[12px] text-zinc-300">{gapText(r.gapPct)}</div>
       )}
-      {lock && <div className={`mt-0.5 text-[11px] font-semibold ${lockTone}`}>{lock.text}</div>}
+      {lock && <div className="mt-0.5 text-[11px] text-zinc-400">{lock}</div>}
     </li>
   );
 }
@@ -225,15 +202,14 @@ function CurveCard({ data }: { data: Report }) {
   const filled = data.progress != null ? `${data.progress < 10 ? data.progress.toFixed(1) : data.progress.toFixed(0)}% filled` : null;
   const done = data.graduated || (data.progress != null && data.progress >= 100);
   return (
-    <div className="rounded-xl bg-amber-400/10 p-3.5 ring-1 ring-inset ring-amber-400/30">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-200/80">Pools</div>
-      <p className="mt-1 font-display text-lg font-bold leading-tight text-amber-50">
+    <div>
+      <p className="font-display text-lg font-bold leading-tight text-zinc-50">
         {done ? "No DEX pool listed yet" : "Still on the bonding curve"}
       </p>
-      <p className="mt-1 text-sm leading-snug text-amber-50/90">
+      <p className="mt-1 text-sm leading-snug text-zinc-300">
         {done
-          ? `${name} looks graduated, but a DEX pool isn’t listed yet. There’s nothing here to compare until one shows up.`
-          : `${name} is still on the pump.fun curve. You can sell back into the curve, but there isn’t a DEX pool yet, so there’s no pool list and no second price to check.`}
+          ? `${name}’s bonding curve is marked complete, and no DEX pool is listed yet.`
+          : `${name} is still on the pump.fun curve. No DEX pool yet, so there is no pool list.`}
       </p>
       {c && (
         <div className="mt-3 rounded-lg bg-black/20 px-2.5 py-2 ring-1 ring-inset ring-white/[0.06]">
@@ -245,7 +221,7 @@ function CurveCard({ data }: { data: Report }) {
             <div className="num font-display text-base font-bold text-zinc-50">{c.liquidityKnown ? money(c.liquidityUsd) : "Not listed"}</div>
           </div>
           <div className="num mt-1 text-[11px] text-zinc-400">
-            {!c.liquidityKnown ? "Curve size isn’t listed here" : c.liquidityUsd >= 1 ? "In the curve" : "Almost nothing in the curve"}
+            {!c.liquidityKnown ? "Curve size isn’t listed" : "In the curve"}
             {c.volume24h > 0 ? ` · traded ${money(c.volume24h)} in 24h` : ""}
             {filled ? ` · ${filled}` : ""}
             {c.createdAt ? ` · ${age(c.createdAt)} old` : ""}
@@ -253,14 +229,14 @@ function CurveCard({ data }: { data: Report }) {
           </div>
         </div>
       )}
-      {!c && filled && <p className="num mt-2 text-sm text-amber-100">{filled}.</p>}
-      <p className="mt-2.5 text-[10px] leading-snug text-amber-100/50">{credit(data)}</p>
+      {!c && filled && <p className="num mt-2 text-sm text-zinc-400">{filled}.</p>}
+      <p className="mt-2.5 text-[10px] leading-snug text-zinc-500">{credit(data)}</p>
     </div>
   );
 }
 
 function credit(data: Report): string {
-  if (data.source === "dexscreener") return "Pool list from DexScreener. That source doesn’t say whether LP is locked, so it isn’t shown. Not a promise you can exit at the price on screen.";
-  const lock = data.locksKnown ? " LP locked is CoinGecko’s daily figure — a pool with no line means they don’t publish one. Locked is not the same as burned." : "";
-  return `Liquidity, volume and prices from CoinGecko.${lock} Not a promise you can exit at the price on screen.`;
+  if (data.source === "dexscreener") return "Pool list from DexScreener. That source doesn’t include LP locked.";
+  const lock = data.locksKnown ? " LP locked is CoinGecko’s daily figure. No LP line means they don’t publish one for that pool. Locked is not the same as burned." : "";
+  return `Liquidity, volume and prices from CoinGecko.${lock}`;
 }
