@@ -5,8 +5,7 @@ import About, { useAbout } from "./About";
 import CoinFlip from "./CoinFlip";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
-import { fmtPrice, getJson } from "./util";
-import Pools from "./Pools";
+import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
@@ -48,6 +47,10 @@ const age = (t: number) => {
   if (d < 730) return `${Math.round(d / 30.4)} months`;
   return `${(d / 365).toFixed(1)} years`;
 };
+// token price: normal for $1+, more digits for tiny meme-coin prices
+export const fmtPrice = (p: number) =>
+  p >= 1 ? `$${p.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
+  : `$${p.toLocaleString(undefined, { maximumSignificantDigits: 4, maximumFractionDigits: 12 })}`;
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 const ago = (t: number) => {
   const s = Math.max(0, (Date.now() - t) / 1000);
@@ -502,8 +505,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             );
           })()}
           {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
-
-          <Pools mint={mint} />
 
           <div className={`grid gap-1.5 ${["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"][stats.length] ?? "grid-cols-4"}`}>
             {stats.map((s) => {

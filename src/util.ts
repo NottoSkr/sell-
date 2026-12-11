@@ -19,11 +19,6 @@ export async function getJson<T = any>(url: string, init?: RequestInit): Promise
   return j as T;
 }
 
-/** Token price: normal for $1+, more digits for tiny meme-coin prices. */
-export const fmtPrice = (p: number) =>
-  p >= 1 ? `$${p.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
-  : `$${p.toLocaleString(undefined, { maximumSignificantDigits: 4, maximumFractionDigits: 12 })}`;
-
 /** Well-known coins a first-time visitor can try with one tap. */
 export const EXAMPLES = [
   { symbol: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },

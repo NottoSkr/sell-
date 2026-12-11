@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fmtPrice } from "./util";
+import { fmtPrice } from "./Flow";
 import { useLivePrices } from "./prices";
 
 // Slim ticker of the top 10 trending Solana tokens. Tap the 🔥 label to switch 1h / 6h / 24h; tap a coin to open it.

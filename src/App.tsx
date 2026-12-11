@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import CoinFlip from "./CoinFlip";
-import Flow, { type FlowMeta } from "./Flow";
+import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
 import Trending from "./Trending";
@@ -8,7 +8,7 @@ import { useLivePrices } from "./prices";
 import { useWatched } from "./watchlist";
 import { openWallet } from "./WalletRecord";
 import WalletRecord from "./WalletRecord";
-import { EXAMPLES, fmtPrice, getJson, isAddress } from "./util";
+import { EXAMPLES, getJson, isAddress } from "./util";
 import RiskBanner, { riskLabel, type RiskReport } from "./RiskBanner";
 
 type Bag = {
