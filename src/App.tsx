@@ -9,7 +9,6 @@ import { useWatched } from "./watchlist";
 import { openWallet } from "./WalletRecord";
 import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
-import RiskBanner, { riskLabel, type RiskReport } from "./RiskBanner";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -17,14 +16,12 @@ type Bag = {
   liquidityUsd: number | null; volume24h: number | null;
   topPool: { address: string; name: string | null; reserveUsd: number } | null;
   exit: { maxAt5pct: number; impactFullBag: number | null };
-  risk?: RiskReport | null;
 };
 type Cash = { usd: number; rows: { symbol: string; amount: number; usd: number | null }[] };
 type Check = {
   gtScore: number | null; holders: number | null; top10Pct: number | null; devPct: number | null;
   liquidity7d: { supported: boolean; added?: number; removed?: number; net?: number };
   flags: { level: "bad" | "warn" | "ok"; text: string }[];
-  risk?: RiskReport | null;
 };
 type Recent = { mint: string; symbol: string; image: string | null };
 
@@ -170,10 +167,6 @@ function BagCard({ b }: { b: Bag }) {
   const [flow, setFlow] = useState(false);
   const v = verdict(b);
   const hit = b.exit.impactFullBag;
-  // Light read comes with the bag. Opening the bag replaces it with the full check (holders, drained pools, authorities).
-  const full = check?.risk;
-  const risk = full && full.level !== "ok" ? full : full?.level === "ok" ? null : b.risk && b.risk.level !== "ok" ? b.risk : null;
-  const riskTone: Tone = risk?.level === "warn" ? "warn" : "bad";
 
   async function toggle() {
     setOpen(!open);
@@ -185,13 +178,13 @@ function BagCard({ b }: { b: Bag }) {
   }
 
   return (
-    <div className={`overflow-hidden rounded-2xl bg-zinc-900/70 ring-1 transition ${risk ? (risk.level === "warn" ? "ring-amber-400/40" : "ring-red-400/45") : open ? "ring-white/15" : "ring-white/[0.07]"}`}>
+    <div className={`overflow-hidden rounded-2xl bg-zinc-900/70 ring-1 transition ${open ? "ring-white/15" : "ring-white/[0.07]"}`}>
       <button onClick={toggle} className="flex w-full items-center gap-3 p-4 text-left active:bg-white/[0.03]">
         <Logo src={b.image} symbol={b.symbol} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-display text-[17px] font-semibold leading-tight">{b.symbol}</div>
           {b.name && b.name !== b.symbol && <div className="truncate text-xs text-zinc-500">{b.name}</div>}
-          <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}{risk && <span className={`font-semibold ${riskTone === "warn" ? "text-amber-200" : "text-red-300"}`}> · {riskLabel(risk.level)}</span>}</div>
+          <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}</div>
         </div>
         <Chip tone={v.tone}>{v.label}</Chip>
         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/10 transition ${open ? "rotate-180" : ""}`}>⌄</span>
@@ -199,7 +192,6 @@ function BagCard({ b }: { b: Bag }) {
 
       {open && (
         <div className="space-y-3 border-t border-white/[0.06] p-4 text-sm">
-          {risk && <RiskBanner risk={risk} />}
           <div className="grid grid-cols-2 gap-2">
             <Stat k="Sell whole bag" v={hit == null ? "—" : `−${(hit * 100).toFixed(1)}% price`} tone={v.tone === "muted" ? undefined : v.tone} />
             <Stat k="Max at 5% hit" v={usd(b.exit.maxAt5pct)} />
@@ -221,7 +213,7 @@ function BagCard({ b }: { b: Bag }) {
               )}
               <div className="flex flex-wrap gap-1.5">
                 {check.flags.map((f, i) => <Chip key={i} tone={f.level === "bad" ? "bad" : f.level === "warn" ? "warn" : "good"}>{f.text}</Chip>)}
-                {check.flags.length === 0 && !risk && <Chip tone="good">No red flags found</Chip>}
+                {check.flags.length === 0 && <Chip tone="good">No red flags found</Chip>}
               </div>
             </>
           )}

@@ -3,7 +3,6 @@
 // + liquidity add/remove events on its top pool over the last 7 days.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num } from "./_lib/cg.js";
-import { loadRisk } from "./_lib/riskLoad.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -37,10 +36,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const pool = String(req.query.pool ?? "");
   if (!B58.test(mint)) return res.status(400).json({ error: "Bad token address." });
   try {
-    const [info, liq, risk] = await Promise.all([
+    const [info, liq] = await Promise.all([
       cg<any>(`/tokens/${mint}/info`).then((j) => j.data?.attributes ?? {}),
       B58.test(pool) ? liquidityWeek(pool) : Promise.resolve({ supported: false }),
-      loadRisk(mint).catch(() => null),
     ]);
 
     const flags: { level: "bad" | "warn" | "ok"; text: string }[] = [];
@@ -69,7 +67,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       freezeAuthority: info.freeze_authority ?? null,
       liquidity7d: liq,
       flags,
-      risk,
     });
   } catch (e) {
     return res.status(502).json({ error: (e as Error).message });

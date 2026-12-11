@@ -3,7 +3,6 @@
 // pool depth come from CoinGecko and may be reused for a few seconds.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { cg, num, poolAddr, maxSellAtImpact, impactForSell } from "./_lib/cg.js";
-import { assessRisk, type RiskReport } from "./_lib/riskScore.js";
 import { WSOL, CASH, cashRows, splitHoldings, type ParsedTokenAccount } from "./_lib/holdings.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -91,36 +90,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const topId: string | undefined = t.relationships?.top_pools?.data?.[0]?.id;
         const top = topId ? pools.get(topId) : undefined;
         const reserve = num(top?.reserve_in_usd) ?? num(a.total_reserve_in_usd) ?? 0;
-        const created = Date.parse(top?.pool_created_at ?? "");
-        const tx = top?.transactions?.h24 ?? {};
-        const poolReserve = num(top?.reserve_in_usd);
-        const totalReserve = num(a.total_reserve_in_usd);
-        let liquidity = poolReserve ?? 0;
-        if (totalReserve && totalReserve > liquidity && (poolReserve == null || totalReserve < poolReserve * 50)) liquidity = totalReserve;
-        const valuation = num(a.market_cap_usd) ?? num(a.fdv_usd) ?? (price != null && num(a.normalized_total_supply) ? price * (num(a.normalized_total_supply) as number) : null);
-        const risk: RiskReport = assessRisk({
-          mint: a.address,
-          symbol: a.symbol,
-          valuationUsd: valuation,
-          priceUsd: price,
-          liquidityUsd: liquidity > 0 ? liquidity : null,
-          // Only the top pool's age is in this payload. Unknown age stays quiet (an old coin must not look brand new).
-          ageMs: created > 0 ? Date.now() - created : null,
-          pools: topId ? [{
-            address: poolAddr(topId),
-            reserveUsd: poolReserve ?? 0,
-            volume24h: num(top?.volume_usd?.h24) ?? num(a.volume_usd?.h24) ?? 0,
-            buys24h: Number(tx.buys) || 0,
-            sells24h: Number(tx.sells) || 0,
-            createdAt: created > 0 ? created : null,
-          }] : [],
-          holders: [],
-          mintAuthority: null,
-          freezeAuthority: null,
-          honeypot: false,
-          hasSocials: true,
-          holdersCount: null,
-        });
         return {
           mint: a.address as string,
           name: a.name as string,
@@ -136,7 +105,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             maxAt5pct: reserve ? maxSellAtImpact(reserve, 0.05) : 0,
             impactFullBag: value != null && reserve ? impactForSell(reserve, value) : null,
           },
-          risk,
         };
       })
       .sort((x, y) => (y.value ?? 0) - (x.value ?? 0));
