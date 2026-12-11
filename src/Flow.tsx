@@ -1,5 +1,6 @@
 import Chart from "./Chart";
 import WName from "./WName";
+import { fmtTokens } from "./tokens";
 import FundCheck from "./FundCheck";
 import About, { useAbout } from "./About";
 import CoinFlip from "./CoinFlip";
@@ -574,6 +575,7 @@ function WalletList({ title, rows, Tag }: { title: string; rows: ReturnType<type
           <div className="text-right">
             <div className={r.net >= 0 ? "font-semibold text-emerald-300" : "font-semibold text-red-300"}>{usd(r.net)}</div>
             <div className="text-[10px] text-zinc-500">{r.buys} {r.buys === 1 ? "buy" : "buys"} · {r.sells} {r.sells === 1 ? "sell" : "sells"}</div>
+            {Math.abs(r.tokens) >= 1 && <div className="num text-[10px] text-zinc-400">{r.tokens > 0 ? "+" : "−"}{fmtTokens(Math.abs(r.tokens))} tokens</div>}
           </div>
         </div>
       ))}

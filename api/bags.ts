@@ -28,7 +28,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   return j.result as T;
 }
 
-async function holdings(wallet: string) {
+export async function holdings(wallet: string) {
   const opts = { encoding: "jsonParsed", commitment: COMMITMENT };
   const [bal, spl, t22] = await Promise.all([
     rpc<{ value?: number }>("getBalance", [wallet, { commitment: COMMITMENT }]),

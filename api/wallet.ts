@@ -4,6 +4,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sql } from "./_lib/db.js";
 import { records } from "./_lib/records.js";
 import { labelOf } from "./_lib/db.js";
+import { holdings } from "./bags.js";
+import { cg, num } from "./_lib/cg.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -23,9 +25,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const w = String(req.query.w ?? "").trim();
     if (!B58.test(w)) return res.status(400).json({ error: "That doesn't look like a wallet address." });
-    const [r, label] = await Promise.all([records([w]).then((m) => m.get(w) ?? null), labelOf(w)]);
+    const [r, label, held] = await Promise.all([
+      records([w]).then((m) => m.get(w) ?? null), labelOf(w),
+      holdings(w).catch(() => null), // what the wallet holds on-chain right now (Helius)
+    ]);
+    const coins = (r?.coins ?? []).slice(0, 50) as any[];
+    if (held) {
+      const amt = new Map(held.tokens.map((h) => [h.mint, h.amount]));
+      // current prices for the coins it still holds (one CoinGecko call, up to 30)
+      const holding = coins.filter((c) => (amt.get(c.mint) ?? 0) > 0).map((c) => c.mint).slice(0, 30);
+      const px = new Map<string, number>();
+      if (holding.length) {
+        const j: any = await cg(`/tokens/multi/${holding.join(",")}`).catch(() => null);
+        for (const t of j?.data ?? []) { const p = num(t.attributes?.price_usd); if (p != null) px.set(t.attributes.address, p); }
+      }
+      for (const c of coins) {
+        c.held = amt.get(c.mint) ?? 0;
+        const p = px.get(c.mint);
+        c.heldUsd = p != null ? c.held * p : null;
+      }
+    }
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=300");
-    return res.status(200).json({ wallet: w, label, record: r?.rec ?? null, coins: (r?.coins ?? []).slice(0, 50) });
+    return res.status(200).json({ wallet: w, label, record: r?.rec ?? null, coins, onchain: !!held });
   } catch (e) {
     const msg = (e as Error).message;
     if (/does not exist/.test(msg)) return res.status(200).json({ record: null, coins: [], records: {} });
