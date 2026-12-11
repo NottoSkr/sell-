@@ -5,13 +5,11 @@ import About, { useAbout } from "./About";
 import CoinFlip from "./CoinFlip";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
-import { fmtPrice, getJson } from "./util";
-import Pools from "./Pools";
+import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
 import { findLinked, linkedText, verdict, redFlags } from "./edge";
-import RiskBanner, { riskLabel, type RiskReport } from "./RiskBanner";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -48,6 +46,10 @@ const age = (t: number) => {
   if (d < 730) return `${Math.round(d / 30.4)} months`;
   return `${(d / 365).toFixed(1)} years`;
 };
+// token price: normal for $1+, more digits for tiny meme-coin prices
+export const fmtPrice = (p: number) =>
+  p >= 1 ? `$${p.toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`
+  : `$${p.toLocaleString(undefined, { maximumSignificantDigits: 4, maximumFractionDigits: 12 })}`;
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
 const ago = (t: number) => {
   const s = Math.max(0, (Date.now() - t) / 1000);
@@ -98,7 +100,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [tags, setTags] = useState<Tags | null>(null);
   const [recs, setRecs] = useState<Record<string, Badge>>({});
   const [err, setErr] = useState("");
-  const [risk, setRisk] = useState<RiskReport | null>(null);
   const [live, setLive] = useState(true);
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const [, tick] = useState(0);
@@ -107,7 +108,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   // first load: the whole last 24h
   useEffect(() => {
     let dead = false;
-    setTrades([]); setMeta(null); setTags(null); setErr(""); setRisk(null);
+    setTrades([]); setMeta(null); setTags(null); setErr("");
     (async () => {
       try {
         const j = await getJson(`/api/flow?mint=${encodeURIComponent(mint)}&pool=${encodeURIComponent(pool ?? "")}`);
@@ -120,13 +121,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     })();
     return () => { dead = true; };
   }, [mint, pool]);
-
-  // scam / risk banner. Separate from the trade load so a slow holder read never blocks the tape.
-  useEffect(() => {
-    let dead = false;
-    getJson<RiskReport>(`/api/risk?mint=${encodeURIComponent(mint)}`).then((j) => { if (!dead) setRisk(j); }).catch(() => {});
-    return () => { dead = true; };
-  }, [mint]);
 
   // newest trade time, readable from timers without re-creating them
   const newestRef = useRef(0);
@@ -220,7 +214,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const wallets = useMemo(() => byWallet(trades), [trades]);
   const buyers = useMemo(() => [...wallets].sort((a, b) => b.net - a.net).filter((x) => x.net > 0).slice(0, 5), [wallets]);
   const sellers = useMemo(() => [...wallets].sort((a, b) => a.net - b.net).filter((x) => x.net < 0).slice(0, 5), [wallets]);
-  const [view, setView] = useState<"overview" | "traders" | "holders" | "trades" | "liquidity" | "about">("overview");
+  const [view, setView] = useState<"overview" | "traders" | "holders" | "trades" | "about">("overview");
   const [feed, setFeed] = useState<"live" | "big">("live");
   const [bigChart, setBigChart] = useState(false);
   const [span, setSpan] = useState<"all" | "today" | "buyers" | "sellers">("all");
@@ -320,9 +314,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
     holders7d: insights.data?.holdersChart?.change7d ?? null,
     linked,
     red,
-    spreadFake: !!risk?.reasons.some((r) => r.id === "sybil"),
-    botBuys: risk?.level === "scam" || risk?.level === "high" || !!risk?.reasons.some((r) => r.id === "skew"),
-  }), [red, stats, meta?.launched, insights.data, linked, liveHolders?.top10Pct, risk]);
+  }), [red, stats, meta?.launched, insights.data, linked, liveHolders?.top10Pct]);
   const [showLinked, setShowLinked] = useState(false);
 
   const alert = useMemo(() => {
@@ -358,8 +350,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             : <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[9px] font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</span>}
           <span className="min-w-0 truncate font-display font-bold">{meta.symbol}</span>
           {priceNow != null && <span className="num ml-auto shrink-0 font-semibold">{fmtPrice(priceNow)}</span>}
-          {mcNow != null && <span className={`num shrink-0 text-xs ${risk && risk.level !== "ok" && risk.level !== "warn" ? "font-semibold text-red-300" : "text-zinc-400"}`}>MC {mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`}</span>}
-          {risk && risk.level !== "ok" && <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${risk.level === "warn" ? "bg-amber-400/15 text-amber-200" : "bg-red-500/20 text-red-200"}`}>{riskLabel(risk.level)}</span>}
+          {mcNow != null && <span className="num shrink-0 text-xs text-zinc-400">MC {mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`}</span>}
           {meta.change24 != null && <span className={`num shrink-0 text-xs font-semibold ${meta.change24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}%</span>}
         </button>
       </div>
@@ -388,7 +379,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           </div>
         )}
         <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
-          {mcNow != null && <span className={`font-semibold ${risk && (risk.level === "scam" || risk.level === "high") ? "text-red-300" : "text-zinc-300"}`}>MC {mcNow >= 1e9 ? `$${(mcNow / 1e9).toFixed(2)}B` : mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`} · </span>}
+          {mcNow != null && <span className="font-semibold text-zinc-300">MC {mcNow >= 1e9 ? `$${(mcNow / 1e9).toFixed(2)}B` : mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`} · </span>}
           {meta.vol24 != null && <span className="font-semibold text-zinc-300">Vol {meta.vol24 >= 1e9 ? `$${(meta.vol24 / 1e9).toFixed(2)}B` : meta.vol24 >= 1e6 ? `$${(meta.vol24 / 1e6).toFixed(2)}M` : `$${(meta.vol24 / 1e3).toFixed(1)}K`} 24h · </span>}
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
@@ -399,7 +390,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
         </div>
       </div>
-      {risk && risk.level !== "ok" && <RiskBanner risk={risk} />}
 
       {(about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
         <div className="-mt-2 flex flex-wrap gap-1.5">
@@ -440,10 +430,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       </div>
       {SWAP_FEE_NOTE && <p className="-mt-2 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
 
-      <div ref={tabsRef} className="grid scroll-mt-20 grid-cols-6 gap-0.5 rounded-xl bg-white/[0.03] p-0.5 text-[10px] font-semibold leading-none tracking-tight ring-1 ring-inset ring-white/[0.06]">
-        {([["overview", "Overview"], ["traders", "Traders"], ["holders", "Holders"], ["trades", "Trades"], ["liquidity", "Liquidity"], ["about", "About"]] as const).map(([k, label]) => (
+      <div ref={tabsRef} className="grid scroll-mt-20 grid-cols-5 gap-1 rounded-xl bg-white/[0.03] p-1 text-[13px] font-semibold ring-1 ring-inset ring-white/[0.06]">
+        {([["overview", "Overview"], ["traders", "Traders"], ["holders", "Holders"], ["trades", "Trades"], ["about", "About"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setView(k)}
-            className={`whitespace-nowrap rounded-lg px-0.5 py-2 transition ${view === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>
+            className={`rounded-lg py-2 transition ${view === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>
             {label}{k === "trades" && live ? " •" : ""}
           </button>
         ))}
@@ -564,7 +554,6 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {feed === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
         </div>
       )}
-      {view === "liquidity" && <Pools mint={mint} />}
       {view === "about" && <About mint={mint} mcap={mcNow} launched={meta.launched ?? null} />}
 
     </section>
