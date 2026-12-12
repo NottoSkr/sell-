@@ -145,24 +145,24 @@ export function redFlags(o: {
   if (ratio < 3) { top5Share = 0; roundTripShare = 0; }
   if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
   if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
-  if (ratio >= 50 || why.length >= 2) out.push(`Looks like wash trading: ${why.join(", ")}. The volume is likely fake.`);
+  if (ratio >= 50 || why.length >= 2) { const t = why.join(". "); out.push(`${t[0].toUpperCase()}${t.slice(1)}.`); }
 
   // same-transaction buy+sell padding (a fact, counted straight from the trades)
   if (trades.length >= 100) {
     const rt = sameTxRoundTrips(trades);
     if (rt / trades.length >= 0.3)
-      out.push(`${Math.round((rt / trades.length) * 100)}% of trades are a wallet buying and selling in the same transaction (${rt.toLocaleString()} of ${trades.length.toLocaleString()}). pump.fun's site can't do that; it takes a custom bot.`);
+      out.push(`${Math.round((rt / trades.length) * 100)}% of trades are a wallet buying and selling in the same transaction (${rt.toLocaleString()} of ${trades.length.toLocaleString()}). pump.fun's site can't do that.`);
   }
 
   // dead coin
   if (vol24 != null && vol24 < 1000 && (ageMs == null || ageMs > 30 * 60e3))
-    out.push(`Almost no real trading: ${money(vol24)} in 24h. You may not be able to sell.`);
+    out.push(`Only ${money(vol24)} traded in 24h.`);
 
   // airdropped holders
   if (o.fromLaunch && holders != null && holders >= 50) {
     const buyers = new Set(trades.filter((t) => t.k === "b").map((t) => t.w)).size;
     if (holders >= 3 * Math.max(1, buyers))
-      out.push(`${holders.toLocaleString()} holders but only ${buyers} wallet${buyers === 1 ? "" : "s"} ever bought. Most holders were sent tokens (airdrop), so big names in the top 10 may not have bought.`);
+      out.push(`${holders.toLocaleString()} holders but only ${buyers} wallet${buyers === 1 ? "" : "s"} ever bought. The rest were sent their tokens.`);
   }
   return out;
 }
@@ -185,9 +185,9 @@ export function verdict(o: {
   }
   if (linked?.status === "selling") bad.push(`Possibly linked wallets are selling (${ago(linked.lastSellAgo ?? 0)}).`);
   if (top10Pct != null) {
-    if (top10Pct >= 50) bad.push(`Top 10 wallets hold ${top10Pct.toFixed(0)}% — a few can sink it.`);
-    else if (top10Pct >= 30) info.push(`Top 10 wallets hold ${top10Pct.toFixed(0)}%.`);
-    else good.push(`Spread out: top 10 hold only ${top10Pct.toFixed(0)}%.`);
+    if (top10Pct >= 50) bad.push(`Top 10 wallets hold ${top10Pct.toFixed(1)}%.`);
+    else if (top10Pct >= 30) info.push(`Top 10 wallets hold ${top10Pct.toFixed(1)}%.`);
+    else good.push(`Top 10 wallets hold ${top10Pct.toFixed(1)}%.`);
   }
   const span = ageMs != null && ageMs < 7 * 864e5 ? "since launch" : "this week";
   if (holders7d != null) {
