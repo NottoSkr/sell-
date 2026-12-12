@@ -10,7 +10,7 @@ import { getJson } from "./util";
 import { KOLS } from "./kols";
 import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
-import { findLinked, linkedText, verdict, redFlags } from "./edge";
+import { findLinked, linkedText, verdict, redFlags, sameTxRoundTrips } from "./edge";
 
 // Live money flow for one token: who's buying, who's selling, and whether the price agrees.
 type Trade = { t: number; k: "b" | "s"; usd: number; w: string; tx: string; p: number | null };
@@ -302,6 +302,9 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       : bought > 0 ? `bought ${usd(bought)} more, no sells` : "no dev trades seen";
     return { text: `${hold} · ${did}.`, bad: sold > 0 || (about?.devPct ?? 0) >= 10 };
   }, [about?.dev, about?.devPct, trades, meta?.complete, meta?.coveredHours]);
+  const roundTrips = useMemo(() => sameTxRoundTrips(trades), [trades]);
+  // pump.fun's site gives every coin an address ending in "pump"; a pump.fun coin without it was made by a script/contract
+  const offSite = !!about?.pump && !mint.endsWith("pump");
   const red = useMemo(() => redFlags({
     trades, vol24: meta?.vol24 ?? null, mcap: mcNow ?? meta?.mcap ?? null,
     ageMs: meta?.launched ? Date.now() - meta.launched : null,
@@ -387,18 +390,24 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
             </span>
           )}
-          {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in ${meta.coveredHours.toFixed(1)}h`} ·{" "}
+          {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in ${meta.coveredHours.toFixed(1)}h`}
+          {roundTrips > 0 && <span className="text-amber-300"> ({roundTrips.toLocaleString()} same-tx buy+sell)</span>} ·{" "}
           <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
         </div>
       </div>
 
-      {(about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
+      {(offSite || about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
         <div className="-mt-2 flex flex-wrap gap-1.5">
           {(() => {
             const pw = about?.pairedWith;
             const tap = pw && pw.symbol !== "SOL" && pw.symbol !== "USDC" ? () => openCoin(pw.mint) : undefined;
             const arrow = tap ? <span className="text-zinc-500"> ›</span> : null;
             return (<>
+              {offSite && (
+                <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/25">
+                  Made off pump.fun's site · address doesn't end in "pump"
+                </span>
+              )}
               {about?.pump?.holderRewards && (
                 <button onClick={tap} disabled={!tap} title="Trading fees are paid out to holders several times an hour"
                   className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 enabled:active:bg-emerald-400/20">🎁 Holder rewards · paid in {pw?.symbol ?? "SOL"}{arrow}</button>
