@@ -31,12 +31,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // vacuum, then rebuild the trades indexes, which shrink to fit the rows that are left and free the rest.
   const freeUp = async () => {
     await run(`VACUUM (ANALYZE) trades`);
+    // rebuild an index only with room to spare: build the new one first, then swap, so a failure never
+    // leaves trades without its index
+    const [z]: any = await sql!.query(`SELECT pg_database_size(current_database()) AS b`).catch(() => [{ b: 1e12 }]);
+    if (Number(z?.b) > 850 * 1024 * 1024) return;
     for (const [name, cols] of [["trades_mint", "mint, at"], ["trades_wallet", "wallet, at"]]) {
+      await run(`DROP INDEX IF EXISTS ${name}_new`);
+      const built = await sql!.query(`CREATE INDEX ${name}_new ON trades (${cols})`).then(() => true)
+        .catch((e) => { errors.push(`${name}_new: ${(e as Error).message}`); return false; });
+      if (!built) { await run(`DROP INDEX IF EXISTS ${name}_new`); continue; }
       await run(`DROP INDEX IF EXISTS ${name}`);
-      await run(`CREATE INDEX IF NOT EXISTS ${name} ON trades (${cols})`);
+      await run(`ALTER INDEX ${name}_new RENAME TO ${name}`);
     }
   };
-  await freeUp();
   let moved = 0, batches = 0;
   const [o]: any = await sql.query(`SELECT min(at) AS at FROM trades`);
   let cursor = o?.at ? Date.parse(o.at) : null;
