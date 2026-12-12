@@ -387,7 +387,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           {meta.vol24 != null && <span className="font-semibold text-zinc-300">Vol {meta.vol24 >= 1e9 ? `$${(meta.vol24 / 1e9).toFixed(2)}B` : meta.vol24 >= 1e6 ? `$${(meta.vol24 / 1e6).toFixed(2)}M` : `$${(meta.vol24 / 1e3).toFixed(1)}K`} 24h · </span>}
           {meta.launched && (
             <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
-              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new, be careful" : ""} ·{" "}
+              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new" : ""} ·{" "}
             </span>
           )}
           {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in ${meta.coveredHours.toFixed(1)}h`}
