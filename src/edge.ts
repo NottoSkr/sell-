@@ -85,6 +85,22 @@ export function linkedText(l: Linked) {
 
 export type Verdict = { tone: "good" | "warn" | "bad" | "neutral"; lines: string[] };
 
+// ---------- same-transaction round trips ----------
+
+/**
+ * A wallet that buys AND sells the same coin inside one transaction. pump.fun's own site can't do that
+ * (it needs a custom contract), and arbitrage can't happen inside one bonding curve, so it's trade-count
+ * padding with near-zero false positives ("atomic wash trades", WT1 in Szwajcok et al., "Meme Coin
+ * Factories", arXiv 2609.10246). Returns how many trades (legs) in the feed are part of one.
+ */
+export function sameTxRoundTrips(trades: Trade[]): number {
+  const sides = new Map<string, number>(); // tx|wallet -> bit 1 = buy, bit 2 = sell
+  for (const t of trades) { const k = `${t.tx}|${t.w}`; sides.set(k, (sides.get(k) ?? 0) | (t.k === "b" ? 1 : 2)); }
+  let n = 0;
+  for (const t of trades) if (sides.get(`${t.tx}|${t.w}`) === 3) n++;
+  return n;
+}
+
 // ---------- red flags: wash trading, no real trading, airdropped holders ----------
 
 /**
@@ -130,6 +146,13 @@ export function redFlags(o: {
   if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
   if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
   if (ratio >= 50 || why.length >= 2) out.push(`Looks like wash trading: ${why.join(", ")}. The volume is likely fake.`);
+
+  // same-transaction buy+sell padding (a fact, counted straight from the trades)
+  if (trades.length >= 100) {
+    const rt = sameTxRoundTrips(trades);
+    if (rt / trades.length >= 0.3)
+      out.push(`${Math.round((rt / trades.length) * 100)}% of trades are a wallet buying and selling in the same transaction (${rt.toLocaleString()} of ${trades.length.toLocaleString()}). pump.fun's site can't do that; it takes a custom bot.`);
+  }
 
   // dead coin
   if (vol24 != null && vol24 < 1000 && (ageMs == null || ageMs > 30 * 60e3))
