@@ -319,7 +319,7 @@ export function Holders({ data, failed, live, priceNow, trades, launched, dev, c
           <div className={`rounded-xl p-3 ring-1 ring-inset ${heavy ? "bg-amber-400/10 ring-amber-400/30" : "bg-white/[0.03] ring-white/[0.06]"}`}>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Top 10 hold</div>
             <div className={`num font-display text-lg font-bold ${heavy ? "text-amber-200" : ""}`}>{h.top10Pct.toFixed(1)}%</div>
-            <div className="text-[11px] text-zinc-400">{heavy ? "of supply · a few wallets can move price" : "of supply"}</div>
+            <div className="text-[11px] text-zinc-400">of supply, not counting the pool</div>
           </div>
         )}
       </div>

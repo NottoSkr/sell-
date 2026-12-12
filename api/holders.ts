@@ -75,15 +75,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // holders CoinGecko's top_holders missed but top_traders has
     for (const [w, f] of flows) if (!pnl.has(w)) { const p = pnlOf({}, f); if (p) pnl.set(w, p); }
 
-    const rows = [...byOwner.entries()]
-      .sort((a, b) => b[1] - a[1]).slice(0, 10)
+    const ranked = [...byOwner.entries()].sort((a, b) => b[1] - a[1]);
+    // "top 10 hold X%" means real holders: the pool's own tokens (bonding curve or AMM vault) don't count,
+    // like pump.fun and Solscan's holder views
+    const top10Pct = ranked.filter(([w]) => w !== pool).slice(0, 10).reduce((s, [, a]) => s + (a / total) * 100, 0);
+    const rows = ranked.slice(0, 10)
       .map(([w, amount], i) => ({
         rank: i + 1, w, amount, pct: (amount / total) * 100,
         label: w === pool ? "LP" : labels.get(w) ?? null,
         pnl: w === pool ? null : pnl.get(w) ?? null,
       }));
     res.setHeader("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
-    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct: rows.reduce((s, r) => s + r.pct, 0), rows });
+    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct, rows });
   } catch {
     // fallback: CoinGecko's list
     try {
