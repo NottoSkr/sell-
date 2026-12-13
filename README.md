@@ -4,8 +4,9 @@ Live tape for Solana memecoin traders.
 
 See who’s really moving any Solana coin: every buy and sell on the main pool, net money flow, known KOL and whale tags, and a warning when money and price disagree. Paste a wallet to check whether you can actually exit your bags, with risk flags and an exit estimate from pool depth. Then swap on Jupiter if you decide to.
 
-**Live app:** [https://coinfyi.xyz](https://coinfyi.xyz)
-**Repo:** [https://github.com/NottoSkr/sell-](https://github.com/NottoSkr/sell-)
+**Live app:** [https://coinfyi.xyz](https://coinfyi.xyz)  
+**Repo:** [https://github.com/NottoSkr/sell-](https://github.com/NottoSkr/sell-)  
+**Demo video (60s):** [https://x.com/kycryptodegen/status/2132244913508999625](https://x.com/kycryptodegen/status/2132244913508999625)
 
 Built for the [Long Tail hackathon](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/) (CoinGecko API × Superteam on Solana), Dec 2026. Track: **Trading & Financial Markets**.
 
