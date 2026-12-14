@@ -96,6 +96,13 @@ export function setup() {
       last_at timestamptz,
       PRIMARY KEY (wallet, mint)
     )`);
+    await sql.query(`CREATE TABLE IF NOT EXISTS flagged_now (
+      mint text PRIMARY KEY,
+      symbol text,
+      image text,
+      facts jsonb NOT NULL,
+      at timestamptz NOT NULL DEFAULT now()
+    )`);
     await sql.query(`ALTER TABLE tokens ADD COLUMN IF NOT EXISTS last_price double precision`);
     await sql.query(`ALTER TABLE tokens ADD COLUMN IF NOT EXISTS last_price_at timestamptz`);
   })().catch((e) => { ready = null; throw e; });
@@ -280,4 +287,24 @@ export async function saveHolderCount(mint: string, count: number): Promise<{ co
     [mint],
   ).catch(() => []);
   return r[0] ? { count: Number(r[0].count), at: new Date(r[0].at).getTime() } : null;
+}
+
+// "Flagged right now" home feed: the collector saves each trending coin's facts every 15 minutes.
+export async function saveFlagged(mint: string, symbol: string | null, image: string | null, facts: unknown) {
+  if (!sql) return;
+  await setup();
+  await sql.query(
+    `INSERT INTO flagged_now (mint, symbol, image, facts, at) VALUES ($1, $2, $3, $4, now())
+     ON CONFLICT (mint) DO UPDATE SET symbol = $2, image = $3, facts = $4, at = now()`,
+    [mint, symbol, image, JSON.stringify(facts)],
+  );
+}
+
+/** Coins checked in the last hour, newest check first. Old rows are cleared out as they go stale. */
+export async function loadFlagged(): Promise<{ mint: string; symbol: string | null; image: string | null; facts: any; at: number }[]> {
+  if (!sql) return [];
+  await setup();
+  await sql.query(`DELETE FROM flagged_now WHERE at < now() - interval '6 hours'`).catch(() => {});
+  const r: any[] = await sql.query(`SELECT mint, symbol, image, facts, at FROM flagged_now WHERE at > now() - interval '1 hour' ORDER BY at DESC LIMIT 30`).catch(() => []);
+  return r.map((x) => ({ mint: x.mint, symbol: x.symbol, image: x.image, facts: x.facts, at: new Date(x.at).getTime() }));
 }

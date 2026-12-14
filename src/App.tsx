@@ -4,6 +4,7 @@ import Flow, { type FlowMeta, fmtPrice } from "./Flow";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import Install from "./Install";
 import Trending from "./Trending";
+import Flagged from "./Flagged";
 import { useLivePrices } from "./prices";
 import { useWatched } from "./watchlist";
 import { openWallet } from "./WalletRecord";
@@ -379,6 +380,8 @@ export default function App() {
               </p>
             )}
 
+            {!bags && !loading && <Flagged onPick={(m) => { watchToken(m); scrollTo({ top: 0, behavior: "smooth" }); }} />}
+
             {!bags && !loading && <Guide />}
 
             {loading && <CoinFlip label="Checking your bags…" />}
@@ -473,6 +476,7 @@ export default function App() {
                 </div>
               </div>
             )}
+            {!watch && <Flagged onPick={(m) => { watchToken(m); scrollTo({ top: 0, behavior: "smooth" }); }} />}
             {watch && <div className="mt-5"><Flow key={watch} mint={watch} onMeta={remember} onClose={() => watchToken("")} /></div>}
           </>
         )}
