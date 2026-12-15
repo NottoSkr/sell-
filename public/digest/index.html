@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Daily digest · coinfyi</title><meta name="robots" content="noindex">
+<style>body{margin:0;background:#0b0d10;color:#e4e4e7;font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}main{max-width:640px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#a1a1aa;margin:26px 0 8px}.muted{color:#a1a1aa;font-size:14px}a{color:#34d399}
+.top a{display:inline-block;padding:8px 14px;border:1px solid #3f3f46;border-radius:999px;text-decoration:none;color:#e4e4e7;margin-bottom:18px}
+.post{white-space:pre-wrap;background:#ffffff08;border:1px solid #ffffff14;border-radius:14px;padding:14px 16px;margin:0;font:15px/1.5 inherit;color:#f4f4f5}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 20px;background:#34d399;color:#0b0d10;cursor:pointer;min-height:44px}
+button.done{background:#a7f3d0}.count{font-size:13px;color:#a1a1aa}.bad{color:#fca5a5}</style></head>
+<body><main><div class="top"><a href="/">← Back to coinfyi</a></div>
+<h1>Daily digest</h1>
+<p class="muted" id="when">Loading…</p>
+<h2>X post</h2><pre class="post" id="x"></pre>
+<div class="row"><span class="count" id="xcount"></span><button data-copy="x">Copy X post</button></div>
+<h2>Telegram post</h2><pre class="post" id="long"></pre>
+<div class="row"><span class="count"></span><button data-copy="long">Copy Telegram post</button></div>
+<p class="muted" style="margin-top:28px">Made every day at 4:43pm ET from the coins flagged in the last 24 hours. Facts only, no buy or sell calls.</p>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+fetch("/api/digest").then((r) => r.json()).then((d) => {
+  if (d.error) throw new Error(d.error);
+  $("x").textContent = d.x; $("long").textContent = d.long;
+  $("xcount").textContent = d.x.length + " / 280 characters";
+  $("when").textContent = "Made " + new Date(d.at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + (d.byAi ? " · written by Claude from coinfyi's facts" : " · plain version (AI was unavailable)");
+}).catch((e) => { $("when").innerHTML = '<span class="bad">Could not load the digest: ' + String(e.message).replace(/</g, "&lt;") + "</span>"; });
+document.querySelectorAll("button[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+  const label = b.textContent;
+  try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); b.textContent = "Copied ✓"; b.classList.add("done"); }
+  catch { b.textContent = "Long-press the text to copy"; }
+  setTimeout(() => { b.textContent = label; b.classList.remove("done"); }, 2000);
+}));
+</script></body></html>
