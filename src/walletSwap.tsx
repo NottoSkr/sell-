@@ -6,6 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConnectionProvider, WalletProvider, useWallet, type WalletContextState } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
+import {
+  SolanaMobileWalletAdapter, createDefaultAddressSelector, createDefaultAuthorizationResultCache, createDefaultWalletNotFoundHandler,
+} from "@solana-mobile/wallet-adapter-mobile";
 
 type JupiterPlugin = {
   init: (o: Record<string, unknown>) => void;
@@ -76,13 +79,30 @@ function Bridge({ ready }: { ready: () => void }) {
   );
 }
 
+// Inside the coinfyi Android app (a WebView), the wallet adapter leaves out Mobile Wallet Adapter on purpose,
+// so "wallet on this phone" never shows. The app shell passes wallet intents to the wallet app, so add it ourselves.
+function inAndroidApp() {
+  const ua = navigator.userAgent;
+  return /android/i.test(ua) && /; wv\)|WebView/i.test(ua);
+}
+function appWallets() {
+  if (!inAndroidApp()) return [];
+  return [new SolanaMobileWalletAdapter({
+    addressSelector: createDefaultAddressSelector(),
+    appIdentity: { name: "coinfyi", uri: "https://www.coinfyi.xyz", icon: "/coin-192.png" },
+    authorizationResultCache: createDefaultAuthorizationResultCache(),
+    cluster: "mainnet-beta",
+    onWalletNotFound: createDefaultWalletNotFoundHandler(),
+  })];
+}
+
 function start() {
   if (!started) started = new Promise<void>((done) => {
     const el = document.createElement("div");
     document.body.appendChild(el);
     createRoot(el).render(
       <ConnectionProvider endpoint={RPC}>
-        <WalletProvider wallets={[]} autoConnect={false}>
+        <WalletProvider wallets={appWallets()} autoConnect={false}>
           <Bridge ready={done} />
         </WalletProvider>
       </ConnectionProvider>,
