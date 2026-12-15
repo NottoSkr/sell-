@@ -24,6 +24,26 @@ const nameHint = new Map<string, string>();
 export function openCoin(mint: string) {
   window.dispatchEvent(new CustomEvent("coinfyi:coin", { detail: mint }));
 }
+// Share link for a coin (/c/<mint>) or wallet (/w/<address>): opens the share sheet where the phone has one,
+// otherwise copies the link. X/Telegram/Discord show a picture card for these links (api/share.ts + api/og.ts).
+export async function shareLink(kind: "c" | "w", addr: string, title: string): Promise<"shared" | "copied" | null> {
+  const url = `https://www.coinfyi.xyz/${kind}/${addr}`;
+  if (navigator.share) {
+    try { await navigator.share({ title, url }); return "shared"; } catch { /* closed or not allowed: fall through to copy */ }
+  }
+  try { await navigator.clipboard.writeText(url); return "copied"; } catch { return null; }
+}
+export function ShareButton({ kind, addr, title }: { kind: "c" | "w"; addr: string; title: string }) {
+  const [note, setNote] = useState("");
+  return (
+    <button
+      onClick={async () => { const r = await shareLink(kind, addr, title); if (r === "copied") { setNote("Link copied"); setTimeout(() => setNote(""), 2000); } }}
+      className="shrink-0 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-zinc-100 ring-1 ring-inset ring-white/15 active:scale-95">
+      {note || "Share ↗"}
+    </button>
+  );
+}
+
 export const openWallet = (w: string, label?: string | null) => {
   if (label) nameHint.set(w, label);
   window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
@@ -193,6 +213,8 @@ export default function WalletRecord() {
   useEffect(() => {
     const on = (e: Event) => setW((e as CustomEvent<string>).detail);
     window.addEventListener("coinfyi:wallet", on);
+    const fromUrl = new URLSearchParams(location.search).get("wallet");
+    if (fromUrl && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(fromUrl)) setW(fromUrl);
     return () => window.removeEventListener("coinfyi:wallet", on);
   }, []);
 
@@ -257,6 +279,7 @@ export default function WalletRecord() {
                 </button>
               );
             })()}
+            <ShareButton kind="w" addr={w} title={`${kol?.name ?? name ?? "Wallet"} on coinfyi`} />
             <button onClick={() => setW("")} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/10">✕</button>
           </div>
         </div>
