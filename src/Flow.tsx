@@ -682,6 +682,7 @@ type LaunchData = {
 function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
   const [d, setD] = useState<LaunchData | null>(null);
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     let dead = false; setD(null);
     fetch(`/api/launch?mint=${mint}${dev ? `&dev=${dev}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j)).catch(() => {});
@@ -697,9 +698,27 @@ function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
   const shown = all ? coins : coins.slice(0, 4);
   const sb = l?.sameBlock;
   const bundled = !!sb && sb.wallets > 0;
+  // closed: one summary line; tap Details for the rest, so the Overview stays clean
+  const summary = [
+    bundled ? `${sb!.wallets} wallet${sb!.wallets === 1 ? "" : "s"} bought in the creation block (${p(sb!.pct)})` : l ? "No bundled buys at launch" : null,
+    dc ? (coins.length ? `creator made ${coins.length} other coin${coins.length === 1 ? "" : "s"}, ${under10k} now under $10K` : "no other coins by creator") : null,
+  ].filter(Boolean).join(" · ");
+  const warn = bundled && (sb!.pct ?? 0) >= 10;
+  if (!open) return (
+    <button onClick={() => setOpen(true)}
+      className={`flex w-full items-center gap-3 rounded-xl p-3.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${warn ? "bg-red-400/[0.06] ring-red-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🧬 How it launched</div>
+        <div className={`mt-0.5 text-sm ${warn ? "text-red-200" : "text-zinc-200"}`}>{summary.charAt(0).toUpperCase() + summary.slice(1)}</div>
+      </div>
+      <span className="shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Details ›</span>
+    </button>
+  );
   return (
     <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🧬 How it launched</div>
+      <button onClick={() => setOpen(false)} className="mb-2 flex w-full items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+        <span>🧬 How it launched</span><span className="rounded-full bg-white/[0.08] px-2 py-0.5 normal-case tracking-normal text-zinc-300">Hide ⌃</span>
+      </button>
       {l && (
         <div className="space-y-1.5 text-sm text-zinc-200">
           <p>Created {date(l.at)} by{" "}
