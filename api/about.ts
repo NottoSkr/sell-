@@ -28,13 +28,27 @@ async function chainHolders(mint: string): Promise<number | null> {
 
 // Token-2022 settings straight from the chain (Helius DAS getAsset): a transfer fee ("tax" on every trade, often
 // what funds a rewards coin) and a transfer hook (a program that runs on every transfer). Null for classic tokens.
-async function token2022(mint: string): Promise<{ taxBps: number | null; hook: string | null }> {
+type T22 = { taxBps: number | null; hook: string | null; permanentDelegate: string | null; startsFrozen: boolean;
+  nonTransferable: boolean; confidential: boolean; is2022: boolean };
+async function token2022(mint: string): Promise<T22> {
   const r = await rpc("getAsset", { id: mint });
   const ext = r?.mint_extensions ?? {};
+  const addr = (v: unknown) => (typeof v === "string" && v.length >= 32 && v !== "11111111111111111111111111111111" ? v : null);
   const fee = ext.transfer_fee_config?.newer_transfer_fee ?? ext.transfer_fee_config?.older_transfer_fee ?? null;
   const bps = fee ? Number(fee.transfer_fee_basis_points) : NaN;
   const hook = ext.transfer_hook?.program_id ?? ext.transfer_hook?.programId ?? null;
-  return { taxBps: Number.isFinite(bps) && bps > 0 ? bps : null, hook: typeof hook === "string" && hook !== "11111111111111111111111111111111" ? hook : null };
+  const pd = ext.permanent_delegate;
+  const state = String(ext.default_account_state?.state ?? ext.default_account_state?.account_state ?? "").toLowerCase();
+  return {
+    taxBps: Number.isFinite(bps) && bps > 0 ? bps : null,
+    hook: addr(hook),
+    // someone who can move or burn tokens out of ANY wallet
+    permanentDelegate: addr(typeof pd === "string" ? pd : pd?.delegate ?? pd?.permanent_delegate),
+    startsFrozen: state === "frozen",
+    nonTransferable: "non_transferable" in ext || "non_transferable_mint" in ext,
+    confidential: "confidential_transfer_mint" in ext,
+    is2022: r?.token_info?.token_program === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" || Object.keys(ext).length > 0,
+  };
 }
 
 // Does the coin say it pays holders? (its own words, not checked) — returns the sentence that says so
@@ -51,7 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mint = String(req.query.mint ?? "");
   if (!B58.test(mint)) return res.status(400).json({ error: "Bad token address" });
   try {
-    const [j, pump, t22]: [any, { holderRewards: boolean; cashback: boolean; mayhem: boolean; quoteMint: string | null } | null, { taxBps: number | null; hook: string | null } | null] = await Promise.all([
+    const [j, pump, t22]: [any, { holderRewards: boolean; cashback: boolean; mayhem: boolean; quoteMint: string | null } | null, T22 | null] = await Promise.all([
       cg(`/tokens/${mint}/info`),
       // loaded lazily so a problem in it can never take the whole About endpoint down
       import("./_lib/pumpcurve.js").then((m) => m.pumpCoin(mint, rpc)).catch(() => null),
@@ -94,6 +108,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       pairedWith,
       taxPct: t22?.taxBps != null ? t22.taxBps / 100 : null,
       transferHook: t22?.hook ?? null,
+      permanentDelegate: t22?.permanentDelegate ?? null,
+      startsFrozen: t22?.startsFrozen ?? false,
+      nonTransferable: t22?.nonTransferable ?? false,
+      confidential: t22?.confidential ?? false,
+      token2022: t22?.is2022 ?? false,
       rewardsClaim: pump?.holderRewards ? null : rewardsClaim(str(a.description)),
     });
   } catch (e) {

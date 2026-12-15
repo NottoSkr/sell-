@@ -397,7 +397,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         </div>
       </div>
 
-      {(offSite || about?.pump?.holderRewards || about?.taxPct != null || about?.rewardsClaim || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
+      {(offSite || about?.pump?.holderRewards || about?.taxPct != null || about?.rewardsClaim || about?.permanentDelegate || about?.startsFrozen || about?.nonTransferable || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
         <div className="-mt-2 flex flex-wrap gap-1.5">
           {(() => {
             const pw = about?.pairedWith;
@@ -412,6 +412,22 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               {about?.pump?.holderRewards && (
                 <button onClick={tap} disabled={!tap} title="Trading fees are paid out to holders several times an hour"
                   className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 enabled:active:bg-emerald-400/20">🎁 Holder rewards · paid in {pw?.symbol ?? "SOL"}{arrow}</button>
+              )}
+              {about?.permanentDelegate && (
+                <span title="A Token-2022 permanent delegate can move or burn tokens out of any wallet"
+                  className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
+                  ⚠️ Someone can move or burn anyone's tokens
+                </span>
+              )}
+              {about?.startsFrozen && (
+                <span className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
+                  ⚠️ New wallets start frozen
+                </span>
+              )}
+              {about?.nonTransferable && (
+                <span className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
+                  ⚠️ Token can't be transferred
+                </span>
               )}
               {about?.taxPct != null && (
                 <span title="A Token-2022 transfer fee: this % is taken from every buy, sell and transfer"
