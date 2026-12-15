@@ -62,6 +62,34 @@ async function cachedPrices(chunk: string[]) {
   return row;
 }
 
+// Jupiter Lend deposits (jlUSDC, jlUSDGO, ...): CoinGecko has no price for these receipt tokens, so value them
+// from Jupiter's own exchange rate (1 jlToken = convertToAssets underlying) and use what the vault can pay out
+// right now as the "exit". Keyless lite API, cached 5 minutes.
+type Lend = { address: string; decimals: number; rate: number; asset: { symbol: string; decimals: number; price: number; logo: string | null }; withdrawable: number; apy: number | null };
+let lendCache: { at: number; map: Map<string, Lend> } | null = null;
+async function lendTokens(): Promise<Map<string, Lend>> {
+  if (lendCache && Date.now() - lendCache.at < 300_000) return lendCache.map;
+  const map = new Map<string, Lend>();
+  try {
+    const r = await fetch("https://lite-api.jup.ag/lend/v1/earn/tokens", { signal: AbortSignal.timeout(6000) });
+    const j: any[] = r.ok ? await r.json() : [];
+    for (const t of j ?? []) {
+      const dec = Number(t.decimals), adec = Number(t.asset?.decimals), price = num(t.asset?.price), conv = num(t.convertToAssets);
+      if (!t.address || !Number.isFinite(dec) || !Number.isFinite(adec) || price == null || conv == null) continue;
+      const wd = num(t.liquiditySupplyData?.withdrawable);
+      const rate = num(t.totalRate);
+      map.set(t.address, {
+        address: t.address, decimals: dec, rate: conv / 10 ** dec,
+        asset: { symbol: t.asset?.symbol ?? "?", decimals: adec, price, logo: t.asset?.logoUrl ?? null },
+        withdrawable: wd != null ? (wd / 10 ** adec) * price : 0,
+        apy: rate != null ? rate / 100 : null, // basis points → %
+      });
+    }
+  } catch { /* Jupiter down: deposits just stay unpriced */ }
+  lendCache = { at: Date.now(), map };
+  return map;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const wallet = String(req.query.wallet ?? "").trim();
   if (!B58.test(wallet)) return res.status(400).json({ error: "That doesn't look like a Solana wallet address." });
@@ -73,7 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const cashMints = [...new Set([WSOL, ...cash.map((c) => c.mint)])];
     const mints = [...cashMints, ...held.map((h) => h.mint).sort()];
 
-    const { data: tokens, pools } = await pricesFor(mints);
+    const [{ data: tokens, pools }, lend] = await Promise.all([pricesFor(mints), lendTokens()]);
 
     const priceOf = (m: string) => num(tokens.find((t) => t.attributes?.address === m)?.attributes?.price_usd);
     const solPrice = priceOf(WSOL);
@@ -107,13 +135,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           },
         };
       })
+    // Jupiter Lend deposits: replace CoinGecko's empty row (or add one if CoinGecko skipped the token)
+    const lendRows = held.filter((h) => lend.has(h.mint)).map((h) => {
+      const L = lend.get(h.mint)!;
+      const old = all.find((b) => b.mint === h.mint);
+      const price = L.rate * L.asset.price;
+      const value = h.amount * price;
+      return {
+        mint: h.mint, name: `Jupiter Lend deposit · ${L.asset.symbol}`, symbol: old?.symbol && old.symbol !== "?" ? old.symbol : `jl${L.asset.symbol}`,
+        image: old?.image ?? L.asset.logo, amount: h.amount, price, value,
+        liquidityUsd: L.withdrawable, volume24h: null,
+        topPool: { address: "", name: "Jupiter Lend vault", reserveUsd: L.withdrawable },
+        exit: { maxAt5pct: L.withdrawable, impactFullBag: value <= L.withdrawable ? 0 : 1 },
+        lend: { asset: L.asset.symbol, withdrawableUsd: L.withdrawable, apy: L.apy },
+      };
+    });
+    const merged = [...all.filter((b) => !lend.has(b.mint)), ...lendRows]
       .sort((x, y) => (y.value ?? 0) - (x.value ?? 0));
     // dust (under $0.50) is hidden from the list, but we say how much of it there is
-    const dust = all.filter((b) => b.value != null && b.value < 0.5);
-    const bags = all.filter((b) => b.value == null || b.value >= 0.5);
+    const dust = merged.filter((b) => b.value != null && b.value < 0.5);
+    const bags = merged.filter((b) => b.value == null || b.value >= 0.5);
     const small = { count: dust.length, usd: dust.reduce((s, b) => s + (b.value ?? 0), 0) };
 
-    const unpriced = held.length - tokens.filter((t) => !CASH[t.attributes?.address]).length;
+    const unpriced = held.length - tokens.filter((t) => !CASH[t.attributes?.address]).length - lendRows.filter((r) => !all.some((b) => b.mint === r.mint)).length;
     // The whole body includes balances, so nothing in front of this route may keep a copy.
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("CDN-Cache-Control", "no-store");
