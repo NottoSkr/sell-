@@ -96,6 +96,12 @@ export function setup() {
       last_at timestamptz,
       PRIMARY KEY (wallet, mint)
     )`);
+    // every coin that got a warning, kept 7 days: the daily digest reads the last 24 hours of it
+    await sql.query(`CREATE TABLE IF NOT EXISTS flag_log (
+      mint text PRIMARY KEY, symbol text, flags jsonb, mcap double precision, change24 double precision,
+      vol24 double precision, first_at timestamptz NOT NULL, last_at timestamptz NOT NULL, times int NOT NULL DEFAULT 1)`);
+    await sql.query(`CREATE TABLE IF NOT EXISTS digests (
+      id serial PRIMARY KEY, x_post text NOT NULL, long_post text NOT NULL, coins jsonb, by_ai boolean NOT NULL, made_at timestamptz NOT NULL DEFAULT now())`);
     await sql.query(`CREATE TABLE IF NOT EXISTS flagged_now (
       mint text PRIMARY KEY,
       symbol text,
@@ -298,6 +304,48 @@ export async function saveFlagged(mint: string, symbol: string | null, image: st
      ON CONFLICT (mint) DO UPDATE SET symbol = $2, image = $3, facts = $4, at = now()`,
     [mint, symbol, image, JSON.stringify(facts)],
   );
+  const f = facts as { flags?: string[]; mcap?: number | null; change24?: number | null; vol24?: number | null };
+  if (f?.flags?.length) {
+    await sql.query(
+      `INSERT INTO flag_log (mint, symbol, flags, mcap, change24, vol24, first_at, last_at) VALUES ($1, $2, $3, $4, $5, $6, now(), now())
+       ON CONFLICT (mint) DO UPDATE SET symbol = $2, flags = $3, mcap = $4, change24 = $5, vol24 = $6, last_at = now(),
+         times = flag_log.times + 1, first_at = CASE WHEN flag_log.last_at < now() - interval '2 days' THEN now() ELSE flag_log.first_at END`,
+      [mint, symbol, JSON.stringify(f.flags), f.mcap ?? null, f.change24 ?? null, f.vol24 ?? null],
+    ).catch((e) => console.error("flag_log", e.message));
+  }
+}
+
+export type FlagRow = { mint: string; symbol: string | null; flags: string[]; mcap: number | null; change24: number | null; vol24: number | null; first: number; last: number; times: number };
+export async function flaggedToday(): Promise<FlagRow[]> {
+  if (!sql) return [];
+  await setup();
+  await sql.query(`DELETE FROM flag_log WHERE last_at < now() - interval '7 days'`).catch(() => {});
+  const r: any[] = await sql.query(
+    `SELECT mint, symbol, flags, mcap, change24, vol24, first_at, last_at, times FROM flag_log
+     WHERE last_at > now() - interval '24 hours' ORDER BY times DESC, vol24 DESC NULLS LAST LIMIT 12`);
+  if (!r.length) {
+    // log just started: use what's flagged right now
+    const now: any[] = await sql.query(`SELECT mint, symbol, facts, at FROM flagged_now WHERE jsonb_array_length(coalesce(facts->'flags', '[]'::jsonb)) > 0 AND at > now() - interval '1 hour' LIMIT 12`).catch(() => []);
+    return now.map((x) => ({ mint: x.mint, symbol: x.symbol, flags: x.facts.flags, mcap: x.facts.mcap ?? null, change24: x.facts.change24 ?? null,
+      vol24: x.facts.vol24 ?? null, first: new Date(x.at).getTime(), last: new Date(x.at).getTime(), times: 1 }));
+  }
+  return r.map((x) => ({ mint: x.mint, symbol: x.symbol, flags: x.flags ?? [], mcap: x.mcap, change24: x.change24, vol24: x.vol24,
+    first: new Date(x.first_at).getTime(), last: new Date(x.last_at).getTime(), times: x.times }));
+}
+
+export type Digest = { id: number; x: string; long: string; coins: unknown; byAi: boolean; at: number };
+export async function saveDigest(x: string, long: string, coins: unknown, byAi: boolean) {
+  if (!sql) return;
+  await setup();
+  await sql.query(`INSERT INTO digests (x_post, long_post, coins, by_ai) VALUES ($1, $2, $3, $4)`, [x, long, JSON.stringify(coins), byAi]);
+  await sql.query(`DELETE FROM digests WHERE made_at < now() - interval '60 days'`).catch(() => {});
+}
+export async function latestDigest(): Promise<Digest | null> {
+  if (!sql) return null;
+  await setup();
+  const r: any[] = await sql.query(`SELECT id, x_post, long_post, coins, by_ai, made_at FROM digests ORDER BY made_at DESC LIMIT 1`).catch(() => []);
+  const d = r[0];
+  return d ? { id: d.id, x: d.x_post, long: d.long_post, coins: d.coins, byAi: d.by_ai, at: new Date(d.made_at).getTime() } : null;
 }
 
 /** Coins checked in the last hour, newest check first. Old rows are cleared out as they go stale. */
