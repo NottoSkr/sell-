@@ -26,16 +26,36 @@ async function chainHolders(mint: string): Promise<number | null> {
   return new Set(list.filter((a) => Number(a?.amount) > 0).map((a) => a.owner)).size;
 }
 
+// Token-2022 settings straight from the chain (Helius DAS getAsset): a transfer fee ("tax" on every trade, often
+// what funds a rewards coin) and a transfer hook (a program that runs on every transfer). Null for classic tokens.
+async function token2022(mint: string): Promise<{ taxBps: number | null; hook: string | null }> {
+  const r = await rpc("getAsset", { id: mint });
+  const ext = r?.mint_extensions ?? {};
+  const fee = ext.transfer_fee_config?.newer_transfer_fee ?? ext.transfer_fee_config?.older_transfer_fee ?? null;
+  const bps = fee ? Number(fee.transfer_fee_basis_points) : NaN;
+  const hook = ext.transfer_hook?.program_id ?? ext.transfer_hook?.programId ?? null;
+  return { taxBps: Number.isFinite(bps) && bps > 0 ? bps : null, hook: typeof hook === "string" && hook !== "11111111111111111111111111111111" ? hook : null };
+}
+
+// Does the coin say it pays holders? (its own words, not checked) — returns the sentence that says so
+const REWARD_WORDS = /\b(holder rewards?|rewards? (?:for|to) holders|reflections?|dividends?|redistribut\w*|revenue shar\w*|earn \w+ (?:just )?(?:by|for|while) holding|hold(?:ing)? to earn|paid (?:out )?to holders|airdrops? to holders|auto[- ]?(?:claim|compound|distribut)\w*)\b/i;
+function rewardsClaim(text: string | null): string | null {
+  if (!text) return null;
+  const sentence = text.split(/(?<=[.!?\n])\s+/).find((x) => REWARD_WORDS.test(x));
+  return sentence ? (sentence.length > 160 ? sentence.slice(0, 157) + "…" : sentence.trim()) : null;
+}
+
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mint = String(req.query.mint ?? "");
   if (!B58.test(mint)) return res.status(400).json({ error: "Bad token address" });
   try {
-    const [j, pump]: [any, { holderRewards: boolean; cashback: boolean; mayhem: boolean; quoteMint: string | null } | null] = await Promise.all([
+    const [j, pump, t22]: [any, { holderRewards: boolean; cashback: boolean; mayhem: boolean; quoteMint: string | null } | null, { taxBps: number | null; hook: string | null } | null] = await Promise.all([
       cg(`/tokens/${mint}/info`),
       // loaded lazily so a problem in it can never take the whole About endpoint down
       import("./_lib/pumpcurve.js").then((m) => m.pumpCoin(mint, rpc)).catch(() => null),
+      token2022(mint).catch(() => null),
     ]);
     // what it's paired with: name the quote coin (SOL / USDC known, anything else asked from CoinGecko)
     const KNOWN: Record<string, string> = { So11111111111111111111111111111111111111112: "SOL", EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: "USDC" };
@@ -72,6 +92,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // pump.fun settings from the coin's bonding curve (null when it isn't a pump.fun coin)
       pump: pump ? { holderRewards: pump.holderRewards, cashback: pump.cashback, mayhem: pump.mayhem } : null,
       pairedWith,
+      taxPct: t22?.taxBps != null ? t22.taxBps / 100 : null,
+      transferHook: t22?.hook ?? null,
+      rewardsClaim: pump?.holderRewards ? null : rewardsClaim(str(a.description)),
     });
   } catch (e) {
     const msg = (e as Error).message;

@@ -8,6 +8,7 @@ type AboutData = {
   score: number | null; verified: boolean; launchpad: { pct: number | null; done: boolean } | null;
   pump?: { holderRewards: boolean; cashback: boolean; mayhem: boolean } | null;
   pairedWith?: { mint: string; symbol: string } | null;
+  taxPct?: number | null; transferHook?: string | null; rewardsClaim?: string | null;
 };
 
 const cache = new Map<string, AboutData>();
@@ -94,7 +95,13 @@ export default function About({ mint, mcap, launched }: { mint: string; mcap: nu
         {d.pairedWith && <Fact k="Paired with" v={d.pairedWith.symbol === "SOL" || d.pairedWith.symbol === "USDC" ? d.pairedWith.symbol : `$${d.pairedWith.symbol}`} />}
         {d.pump && <Fact k="Holder rewards" v={d.pump.holderRewards ? `On · paid in ${d.pairedWith?.symbol ?? "SOL"}` : "Off"} tone={d.pump.holderRewards ? "good" : undefined} />}
         {d.pump?.cashback && <Fact k="Cashback coin" v="Yes · traders earn back fees" />}
+        {d.taxPct != null && <Fact k="Tax on every transfer" v={`${d.taxPct % 1 ? d.taxPct.toFixed(2) : d.taxPct}% · built into the token`} tone={d.taxPct >= 5 ? "bad" : "warn"} />}
+        {d.transferHook && <Fact k="Transfer hook" v={`Runs ${short(d.transferHook)} on every transfer`} tone="warn" />}
         {d.launchpad && <Fact k="Bonding curve" v={d.launchpad.done ? "Graduated ✓" : `${(d.launchpad.pct ?? 0).toFixed(0)}% filled`} tone={d.launchpad.done ? "good" : "warn"} />}
+        {d.rewardsClaim && <div className="col-span-2 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+          <div className="text-[11px] text-zinc-500">Says it pays holders (its own words, not checked)</div>
+          <div className="mt-0.5 text-sm text-zinc-100">“{d.rewardsClaim}”</div>
+        </div>}
         {d.score != null && <Fact k="GeckoTerminal score" v={`${d.score.toFixed(0)} / 100`} />}
         {launched != null && <Fact k="Oldest pool" v={new Date(launched).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} />}
       </div>
