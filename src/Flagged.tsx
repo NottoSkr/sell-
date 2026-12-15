@@ -38,7 +38,7 @@ export default function Flagged({ onPick }: { onPick: (mint: string) => void }) 
         <span className="shrink-0 text-xs text-zinc-500">checked {mins} min ago</span>
       </div>
       <p className="mt-1 px-1 text-sm text-zinc-500">
-        Trending Solana coins, checked every 15 minutes. {flagged.length} of {rows.length} have a warning in their recent trades.
+        Trending Solana coins, checked every 5 minutes. {flagged.length} of {rows.length} have a warning in their recent trades.
       </p>
       <div className="mt-3 space-y-2">
         {shown.map((r) => <Card key={r.mint} r={r} onPick={onPick} />)}
