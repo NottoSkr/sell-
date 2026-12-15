@@ -41,7 +41,7 @@ function gains(tx: any, mint: string): Map<string, number> {
 async function launch(mint: string) {
   const [first, supplyR] = await Promise.all([
     rpc("getTransactionsForAddress", [mint, { transactionDetails: "full", sortOrder: "asc", limit: 40, encoding: "jsonParsed",
-      maxSupportedTransactionVersion: 0, filters: { status: "succeeded" } }]),
+      maxSupportedTransactionVersion: 1, filters: { status: "succeeded" } }]),
     rpc("getTokenSupply", [mint]).catch(() => null),
   ]);
   const list = txs(first);
@@ -70,7 +70,7 @@ async function launch(mint: string) {
 
 async function devCoins(dev: string, skip: string) {
   const r = await rpc("getTransactionsForAddress", [dev, { transactionDetails: "full", sortOrder: "desc", limit: 100, encoding: "jsonParsed",
-    maxSupportedTransactionVersion: 0, filters: { status: "succeeded" } }]);
+    maxSupportedTransactionVersion: 1, filters: { status: "succeeded" } }]);
   const list = txs(r);
   const made = new Map<string, number | null>(); // mint -> created at
   for (const t of list) {

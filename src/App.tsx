@@ -253,7 +253,8 @@ function BagCard({ b }: { b: Bag }) {
 
 export default function App() {
   const params = new URLSearchParams(location.search);
-  const [tab, setTab] = useState<"bags" | "watch">(params.get("token") ? "watch" : store.get("tab") === "watch" ? "watch" : "bags");
+  const [tab, setTab] = useState<"bags" | "watch">(params.get("wallet") ? "bags" : "watch");
+  const [guide, setGuide] = useState(false);
   const [wallet, setWallet] = useState(() => store.get("wallet"));
   const [rawBags, setBags] = useState<Bag[] | null>(null);
   const [cash, setCash] = useState<Cash | null>(null);
@@ -267,7 +268,6 @@ export default function App() {
   const [small, setSmall] = useState<{ count: number; usd: number } | null>(null);
   const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
 
-  useEffect(() => store.set("tab", tab), [tab]);
   // a coin tapped on a wallet's page opens here
   useEffect(() => {
     const on = (e: Event) => { watchToken((e as CustomEvent<string>).detail); scrollTo({ top: 0, behavior: "smooth" }); };
@@ -316,9 +316,14 @@ export default function App() {
     set(); const ro = new ResizeObserver(set); ro.observe(el); return () => ro.disconnect();
   }, []);
   const [tokenErr, setTokenErr] = useState("");
+  function goHome() {
+    setTab("watch"); setWatch(""); setToken(""); setTokenErr("");
+    history.replaceState(null, "", location.pathname);
+    scrollTo({ top: 0, behavior: "smooth" });
+  }
   function watchToken(t: string) {
     const m = t.trim();
-    if (!m && tab === "watch" && !watch) { setTokenErr("Paste a coin or wallet address, or tap BONK or WIF below to try it."); return; }
+    if (!m && tab === "watch" && !watch) { setTokenErr("Paste a coin or wallet address, or tap a coin under Flagged right now."); return; }
     if (m && !isAddress(m)) { setTokenErr("That doesn’t look like a Solana address. Paste a coin or wallet address (32–44 letters and numbers)."); return; }
     setTokenErr("");
     setToken(m); setWatch(m); setTab("watch");
@@ -361,15 +366,10 @@ export default function App() {
     <div className="min-h-screen pb-20">
       <header ref={hdrRef} className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
-          <div className="font-display text-2xl font-bold tracking-tight">coin<span className="text-emerald-400">fyi</span></div>
-          <div className="flex rounded-full bg-white/[0.05] p-1 ring-1 ring-inset ring-white/[0.06]">
-            {(["bags", "watch"] as const).map((t) => (
-              <button key={t} onClick={() => setTab(t)}
-                className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${tab === t ? "bg-zinc-100 text-zinc-900" : "text-zinc-400"}`}>
-                {t === "bags" ? "My bags" : "Watch"}
-              </button>
-            ))}
-          </div>
+          <button onClick={goHome} aria-label="coinfyi home" className="font-display text-2xl font-bold tracking-tight">coin<span className="text-emerald-400">fyi</span></button>
+          {tab === "bags" || watch ? (
+            <button onClick={goHome} className="rounded-full bg-white/[0.06] px-4 py-1.5 text-sm font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">‹ Home</button>
+          ) : null}
         </div>
         <Trending onPick={(m) => { watchToken(m); scrollTo({ top: 0, behavior: "smooth" }); }} />
       </header>
@@ -395,10 +395,6 @@ export default function App() {
                 </button>
               </p>
             )}
-
-            {!bags && !loading && <Flagged onPick={(m) => { watchToken(m); scrollTo({ top: 0, behavior: "smooth" }); }} />}
-
-            {!bags && !loading && <Guide />}
 
             {loading && <CoinFlip label="Checking your bags…" />}
 
@@ -445,24 +441,26 @@ export default function App() {
 
         {tab === "watch" && (
           <>
-            <h1 className="font-display text-[34px] font-bold leading-tight tracking-tight">Who’s really moving this coin?</h1>
-            <p className="mt-2 text-zinc-400">Paste a coin to see every buy and sell and the wallets behind them. Paste a wallet to see its track record.</p>
-            <form onSubmit={(e) => { e.preventDefault(); lookUp(token); }} className="mt-5 flex gap-2">
-              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste a coin or wallet address"
+            {!watch && <>
+              <h1 className="font-display text-[32px] font-bold leading-tight tracking-tight">Know before you buy. Know before you sell.</h1>
+              <p className="mt-2 text-zinc-400">Paste anything. We figure out what it is.</p>
+            </>}
+            <form onSubmit={(e) => { e.preventDefault(); lookUp(token); }} className={`${watch ? "" : "mt-5 "}flex gap-2`}>
+              <input value={token} onChange={(e) => setToken(e.target.value)} placeholder="Coin, wallet, or your wallet" aria-label="Paste a coin or wallet address"
                 className="min-w-0 flex-1 rounded-xl bg-white/[0.04] px-4 py-3.5 text-[15px] outline-none ring-1 ring-inset ring-white/[0.08] placeholder:text-zinc-500 focus:ring-emerald-400/60" />
               <button disabled={looking} className="rounded-xl bg-emerald-400 px-5 font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-50">{looking ? "…" : "Go"}</button>
             </form>
             {tokenErr && <p className="mt-3 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{tokenErr}</p>}
             {!watch && (
-              <div className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
-                Try one:
-                {EXAMPLES.map((x) => (
-                  <button key={x.mint} onClick={() => watchToken(x.mint)}
-                    className="rounded-full bg-white/[0.04] px-3 py-1 font-semibold text-zinc-200 ring-1 ring-inset ring-white/[0.08] active:bg-white/10">
-                    {x.symbol}
-                  </button>
-                ))}
-              </div>
+              <button onClick={() => { setTab("bags"); scrollTo({ top: 0 }); }}
+                className="mt-3 flex w-full items-center gap-3 rounded-2xl bg-emerald-400/[0.08] px-4 py-3.5 text-left ring-1 ring-inset ring-emerald-400/30 active:bg-emerald-400/15">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#34d399" strokeWidth="2" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3" /><path d="M16 13h2M3 10h18" /></svg>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold text-zinc-100">Check my bags</span>
+                  <span className="block text-[13px] text-zinc-400">Can you actually get out of what you hold?</span>
+                </span>
+                <span className="text-lg text-zinc-400">›</span>
+              </button>
             )}
             {recent.length > 0 && (
               <div className="mt-3 flex items-center gap-2">
@@ -503,8 +501,9 @@ export default function App() {
             <span className="flex items-center gap-1.5">On-chain data provided by <a className="inline-flex align-middle" href="https://www.geckoterminal.com?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer"><img src="/logos/geckoterminal.svg" alt="GeckoTerminal" className="h-3.5 w-auto" /></a></span>
           </span>
           <span className="mt-2 block">Powered by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.coingecko.com/en/api?utm_source=coinfyi&utm_medium=referral" target="_blank" rel="noreferrer">CoinGecko API</a> · Charts by <a className="underline decoration-zinc-700 underline-offset-2" href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a> · Wallets via Helius · Not financial advice</span>
-          <span className="mt-2 block"><a className="underline decoration-zinc-700 underline-offset-2" href="/about/">About</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/privacy/">Privacy</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/terms/">Terms</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/copyright/">Copyright</a></span>
+          <span className="mt-2 block"><button onClick={() => setGuide(!guide)} className="underline decoration-zinc-700 underline-offset-2">How it works</button> · <a className="underline decoration-zinc-700 underline-offset-2" href="/about/">About</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/privacy/">Privacy</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/terms/">Terms</a> · <a className="underline decoration-zinc-700 underline-offset-2" href="/copyright/">Copyright</a></span>
         </footer>
+        {guide && <Guide />}
       </main>
       <Install />
       <WalletRecord />

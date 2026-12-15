@@ -221,6 +221,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const [span, setSpan] = useState<"all" | "today" | "buyers" | "sellers">("all");
   const insights = useInsights(mint);
   const about = useAbout(mint).d;
+  const launchData = useLaunch(mint, about?.dev ?? null);
   const tabsRef = useRef<HTMLDivElement>(null);
   // coin bar that sticks under the app header once the coin's own header scrolls away
   const headRef = useRef<HTMLDivElement>(null);
@@ -232,6 +233,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   }, [meta != null]);
   useEffect(() => { setCurrentCoin(mint); }, [mint]);
   const [help, setHelp] = useState(false);
+  const [folds, setFolds] = useState<string[]>([]);
+  const fold = (k: string) => folds.includes(k);
+  const flip = (k: string) => setFolds((f) => (f.includes(k) ? f.filter((x) => x !== k) : [...f, k]));
+  const sellData = useImpact(mint);
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   // market cap from the same live price (CoinGecko's MC updates on its own schedule and drifts from the price)
   const mcNow = priceNow != null && meta?.supply ? priceNow * meta.supply : meta?.mcap ?? null;
@@ -383,74 +388,10 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             )}
           </div>
         )}
-        <div className="num line-clamp-2 min-h-8 text-xs text-zinc-500">
-          {mcNow != null && <span className="font-semibold text-zinc-300">MC {mcNow >= 1e9 ? `$${(mcNow / 1e9).toFixed(2)}B` : mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`} · </span>}
-          {meta.vol24 != null && <span className="font-semibold text-zinc-300">Vol {meta.vol24 >= 1e9 ? `$${(meta.vol24 / 1e9).toFixed(2)}B` : meta.vol24 >= 1e6 ? `$${(meta.vol24 / 1e6).toFixed(2)}M` : `$${(meta.vol24 / 1e3).toFixed(1)}K`} 24h · </span>}
-          {meta.launched && (
-            <span className={`font-semibold ${Date.now() - meta.launched < 7 * 864e5 ? "text-amber-400" : "text-zinc-300"}`}>
-              🕒 pool age {age(meta.launched)}{Date.now() - meta.launched < 864e5 ? " · brand new" : ""} ·{" "}
-            </span>
-          )}
-          {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in ${meta.coveredHours.toFixed(1)}h`}
-          {roundTrips > 0 && <span className="text-amber-300"> ({roundTrips.toLocaleString()} same-tx buy+sell)</span>} ·{" "}
-          <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)}</a>
-        </div>
+        <CoinStats mcap={mcNow} vol={meta.vol24 ?? null} launched={meta.launched ?? null} />
       </div>
 
-      {(offSite || about?.pump?.holderRewards || about?.taxPct != null || about?.rewardsClaim || about?.permanentDelegate || about?.startsFrozen || about?.nonTransferable || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
-        <div className="-mt-2 flex flex-wrap gap-1.5">
-          {(() => {
-            const pw = about?.pairedWith;
-            const tap = pw && pw.symbol !== "SOL" && pw.symbol !== "USDC" ? () => openCoin(pw.mint) : undefined;
-            const arrow = tap ? <span className="text-zinc-500"> ›</span> : null;
-            return (<>
-              {offSite && (
-                <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/25">
-                  Made off pump.fun's site · address doesn't end in "pump"
-                </span>
-              )}
-              {about?.pump?.holderRewards && (
-                <button onClick={tap} disabled={!tap} title="Trading fees are paid out to holders several times an hour"
-                  className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 enabled:active:bg-emerald-400/20">🎁 Holder rewards · paid in {pw?.symbol ?? "SOL"}{arrow}</button>
-              )}
-              {about?.permanentDelegate && (
-                <span title="A Token-2022 permanent delegate can move or burn tokens out of any wallet"
-                  className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
-                  ⚠️ Someone can move or burn anyone's tokens
-                </span>
-              )}
-              {about?.startsFrozen && (
-                <span className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
-                  ⚠️ New wallets start frozen
-                </span>
-              )}
-              {about?.nonTransferable && (
-                <span className="rounded-full bg-red-400/10 px-2 py-0.5 text-[11px] font-semibold text-red-200 ring-1 ring-inset ring-red-400/30">
-                  ⚠️ Token can't be transferred
-                </span>
-              )}
-              {about?.taxPct != null && (
-                <span title="A Token-2022 transfer fee: this % is taken from every buy, sell and transfer"
-                  className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/25">
-                  🧾 {about.taxPct % 1 ? about.taxPct.toFixed(2) : about.taxPct}% tax on every trade
-                </span>
-              )}
-              {!about?.pump?.holderRewards && about?.rewardsClaim && (
-                <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
-                  className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 active:bg-emerald-400/20">
-                  🎁 Says it pays holders<span className="text-zinc-500"> ›</span>
-                </button>
-              )}
-              {pw && pw.symbol !== "SOL" && (
-                <button onClick={tap} disabled={!tap}
-                  className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] font-semibold text-zinc-300 ring-1 ring-inset ring-white/10 enabled:active:bg-white/10">
-                  Paired with {pw.symbol === "USDC" ? "USDC" : `$${pw.symbol}`}{arrow}
-                </button>
-              )}
-            </>);
-          })()}
-        </div>
-      )}
+      <SafetyCheck about={about} offSite={offSite} onAbout={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
       {about?.description && (
         <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
           className="-mt-1 block w-full text-left text-[13px] leading-snug text-zinc-400">
@@ -479,7 +420,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       </div>
 
       {view === "overview" && (
-        <div className="space-y-4">
+        <div className="space-y-2.5">
           {(quick.lines.length > 0 || devRead) && (
             <div className={`rounded-xl p-3.5 ring-1 ring-inset ${
               quick.tone === "bad" ? "bg-red-400/10 ring-red-400/30" : quick.tone === "warn" ? "bg-amber-400/10 ring-amber-400/30"
@@ -495,14 +436,18 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               )}
             </div>
           )}
-          <SellImpact mint={mint} />
-          <LaunchCard mint={mint} dev={about?.dev ?? null} />
+          <div className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Checks · tap to open</div>
+          {launchData !== null && (
+            <Fold title="Launch & dev" {...launchLine(launchData)} open={fold("launch")} onToggle={() => flip("launch")}>
+              {launchData && <LaunchBody d={launchData} />}
+            </Fold>
+          )}
           {linked && (() => {
             const t = linkedText(linked);
             const hot = linked.status === "selling";
             return (
-              <div className={`rounded-xl p-3.5 ring-1 ring-inset ${hot ? "bg-red-400/10 ring-red-400/30" : "bg-white/[0.03] ring-white/[0.08]"}`}>
-                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🔗 Possibly linked wallets</div>
+              <Fold title="Possibly linked wallets" line={`${linked.wallets.length} wallets bought together · ${linked.status === "selling" ? "selling now" : linked.status === "buying" ? "still buying" : linked.status === "sold" ? "mostly sold out" : "holding"}`}
+                tone={hot ? "bad" : "warn"} open={fold("linked")} onToggle={() => flip("linked")}>
                 <p className="text-sm text-zinc-100">{t.head}</p>
                 <p className="num mt-1 text-xs text-zinc-400">{t.money}</p>
                 <p className={`mt-1 text-sm font-semibold ${hot ? "text-red-300" : linked.status === "buying" ? "text-amber-200" : "text-zinc-300"}`}>{t.now}</p>
@@ -529,9 +474,17 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
                 )}
                 <FundCheck wallets={linked.wallets} />
                 <p className="mt-2 text-[10px] text-zinc-500">Same-size buys within seconds can mean one person or a bot group — or coincidence. A heads-up, not proof. Based on the last 24h of trades.{linkedFlags.length > 0 && " Wallet labels: Mobula’s estimates, not proof."}</p>
-              </div>
+              </Fold>
             );
           })()}
+          {sellData !== null && (
+            <Fold title="Can you sell?" {...sellLine(sellData)} open={fold("sell")} onToggle={() => flip("sell")}>
+              {sellData && <SellBody d={sellData} />}
+            </Fold>
+          )}
+          {stats.length > 0 && (
+            <Fold title="Money flow" {...flowLine(stats, !!alert)} open={fold("flow")} onToggle={() => flip("flow")}>
+              <div className="space-y-3">
           {alert && <div className="flex gap-3 rounded-xl bg-amber-400/10 p-3.5 text-amber-100 ring-1 ring-inset ring-amber-400/30"><span className="font-display text-lg leading-none text-amber-300">!</span><span>{alert.text}</span></div>}
 
           <div className={`grid gap-1.5 ${["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4", "grid-cols-5"][stats.length] ?? "grid-cols-4"}`}>
@@ -550,8 +503,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               );
             })}
           </div>
-          <button onClick={() => setHelp(!help)} className="-mt-2 w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
-          {help && <p className="-mt-2 text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Boxes only show windows the coin is old enough for; Total = since launch. Very busy coins use CoinGecko’s own buy/sell totals for the pool on the longer windows. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+          <button onClick={() => setHelp(!help)} className="w-fit rounded-full bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">{help ? "Hide help ✕" : "ⓘ What do these mean?"}</button>
+          {help && <p className="text-[11px] text-zinc-500">Net = dollars bought minus sold. % = price change over that window. Boxes only show windows the coin is old enough for; Total = since launch. Very busy coins use CoinGecko’s own buy/sell totals for the pool on the longer windows. Bar = share of dollars buying (green) vs selling (red). In / out = wallets. Wallet tags: “bought 70× today” = buys of this coin. Tap any wallet to see its record on other coins. Top traders = profit from the last 24h, leftover tokens valued at today’s price.</p>}
+              </div>
+            </Fold>
+          )}
         </div>
       )}
 
@@ -590,6 +546,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       {view === "holders" && <Holders data={insights.data} failed={insights.failed} live={liveHolders} priceNow={priceNow} trades={trades} launched={meta.launched ?? null} dev={about?.dev ?? null} count={about?.holders ?? null} mint={mint} onRefresh={insights.reload} />}
       {view === "trades" && (
         <div className="space-y-3">
+          <p className="num px-1 text-xs text-zinc-400">
+            {trades.length.toLocaleString()} trades {meta.complete ? "in 24h" : `in the last ${meta.coveredHours.toFixed(1)}h`}
+            {roundTrips > 0 && <span className="text-amber-300"> · {roundTrips.toLocaleString()} same-tx buy+sell</span>} ·{" "}
+            <a className="underline" href={`https://solscan.io/token/${mint}`} target="_blank" rel="noreferrer">{short(mint)} on Solscan</a>
+          </p>
           <Seg value={feed} onChange={setFeed} options={[["live", live ? "Live •" : "Latest"], ["big", "Biggest"]]} />
           {feed === "live" && <div>{trades.slice(0, 20).map((x) => <Row key={key(x)} x={x} Tag={Tag} flash={fresh.has(key(x))} />)}</div>}
           {feed === "big" && <div>{biggest.map((x) => <Row key={key(x)} x={x} Tag={Tag} />)}</div>}
@@ -652,26 +613,37 @@ function Seg<T extends string>({ value, onChange, options }: { value: T; onChang
 }
 
 // "If you sell right now": Jupiter's real quotes for $1K / $10K / $100K, so "can I get out" is a number
-function SellImpact({ mint }: { mint: string }) {
-  const [d, setD] = useState<{ sells: { usd: number; get: number | null; impact: number | null }[] } | null>(null);
+type ImpactData = { sells: { usd: number; get: number | null; impact: number | null }[] };
+// undefined = still loading, null = nothing to show
+function useImpact(mint: string) {
+  const [d, setD] = useState<ImpactData | null | undefined>(undefined);
   useEffect(() => {
-    let dead = false; setD(null);
-    fetch(`/api/impact?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j)).catch(() => {});
+    let dead = false; setD(undefined);
+    fetch(`/api/impact?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j?.sells?.length ? j : null)).catch(() => !dead && setD(null));
     return () => { dead = true; };
   }, [mint]);
-  if (!d?.sells?.length) return null;
+  return d;
+}
+function sellLine(d: ImpactData | undefined): { line: string; tone: Tone } {
+  if (!d) return { line: "Checking…", tone: "muted" };
+  const s = d.sells.find((x) => x.usd === 10_000) ?? d.sells[0];
+  const k = s.usd >= 1000 ? `$${s.usd / 1000}K` : `$${s.usd}`;
+  if (s.get == null) return { line: `No route to sell ${k}`, tone: "bad" };
+  const lost = 1 - s.get / s.usd;
+  return { line: lost <= 0.0005 ? `Selling ${k} gets about full value` : `Selling ${k} costs about ${(lost * 100).toFixed(lost < 0.1 ? 1 : 0)}%`, tone: lost < 0.02 ? "good" : lost < 0.1 ? "warn" : "bad" };
+}
+function SellBody({ d }: { d: ImpactData }) {
   const k = (n: number) => (n >= 1000 ? `$${n / 1000}K` : `$${n}`);
   const money = (n: number) => (n >= 1e3 ? `$${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : `$${n.toFixed(0)}`);
   return (
-    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🚪 If you sold right now</div>
+    <div>
       <div className="grid grid-cols-3 gap-2">
         {d.sells.map((s) => {
           const lost = s.get != null ? 1 - s.get / s.usd : null;
           const tone = lost == null ? "text-zinc-400" : lost < 0.02 ? "text-emerald-300" : lost < 0.1 ? "text-amber-200" : "text-red-300";
           return (
             <div key={s.usd} className="rounded-lg bg-white/[0.03] px-2.5 py-2 ring-1 ring-inset ring-white/[0.06]">
-              <div className="text-[11px] text-zinc-500">Sell {k(s.usd)}</div>
+              <div className="text-[11px] text-zinc-400">Sell {k(s.usd)}</div>
               {s.get == null ? <div className="num font-semibold text-red-300">No route</div> : (
                 <>
                   <div className="num font-display font-semibold">get {money(s.get)}</div>
@@ -695,16 +667,32 @@ type LaunchData = {
   dev: string | null;
   devCoins: { scanned: number; coins: { mint: string; at: number | null; symbol: string | null; image: string | null; mcap: number | null; listed: boolean }[] } | null;
 };
-function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
-  const [d, setD] = useState<LaunchData | null>(null);
-  const [all, setAll] = useState(false);
+function useLaunch(mint: string, dev: string | null) {
+  const [d, setD] = useState<LaunchData | null | undefined>(undefined);
   useEffect(() => {
-    let dead = false; setD(null);
-    fetch(`/api/launch?mint=${mint}${dev ? `&dev=${dev}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j)).catch(() => {});
+    let dead = false; setD(undefined);
+    fetch(`/api/launch?mint=${mint}${dev ? `&dev=${dev}` : ""}`).then((r) => (r.ok ? r.json() : null))
+      .then((j: LaunchData | null) => !dead && setD(j && (j.launch || j.devCoins?.coins.length) ? j : null)).catch(() => !dead && setD(null));
     return () => { dead = true; };
   }, [mint, dev]);
-  const l = d?.launch, dc = d?.devCoins;
-  if (!l && !dc?.coins.length) return null;
+  return d;
+}
+function launchLine(d: LaunchData | undefined): { line: string; tone: Tone } {
+  if (!d) return { line: "Checking…", tone: "muted" };
+  const p = (n: number | null) => (n == null ? "?" : n < 0.1 ? "<0.1%" : `${n.toFixed(n < 10 ? 1 : 0)}%`);
+  const l = d.launch, sb = l?.sameBlock, coins = d.devCoins?.coins ?? [];
+  const parts: string[] = [];
+  if (l?.devBuyPct != null && l.devBuyPct >= 0.1) parts.push(`Creator bought ${p(l.devBuyPct)} at launch`);
+  if (sb && sb.wallets > 0) parts.push(`${sb.wallets} wallet${sb.wallets === 1 ? "" : "s"} got ${p(sb.pct)} in the launch block`);
+  else if (l) parts.push("no launch-block buyers");
+  if (coins.length) parts.push(`creator made ${coins.length} other coin${coins.length === 1 ? "" : "s"}`);
+  const tone: Tone = (sb?.pct ?? 0) >= 10 ? "bad" : (sb && sb.wallets > 0) || (l?.devBuyPct ?? 0) >= 10 ? "warn" : "good";
+  const line = parts.join(" · ");
+  return { line: line.charAt(0).toUpperCase() + line.slice(1), tone };
+}
+function LaunchBody({ d }: { d: LaunchData }) {
+  const [all, setAll] = useState(false);
+  const l = d.launch, dc = d.devCoins;
   const p = (n: number | null) => (n == null ? "—" : n < 0.1 ? "<0.1%" : `${n.toFixed(n < 10 ? 1 : 0)}%`);
   const mc = (n: number | null) => (n == null ? "no price" : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` : `$${n.toFixed(0)}`);
   const date = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "?");
@@ -714,8 +702,7 @@ function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
   const sb = l?.sameBlock;
   const bundled = !!sb && sb.wallets > 0;
   return (
-    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🧬 How it launched</div>
+    <div>
       {l && (
         <div className="space-y-1.5 text-sm text-zinc-200">
           <p>Created {date(l.at)} by{" "}
@@ -763,6 +750,111 @@ function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
         </div>
       )}
       <p className="mt-2 text-[11px] text-zinc-500">From the coin's first transactions and the creator wallet's last 100 (Helius). Market caps from CoinGecko, right now.</p>
+    </div>
+  );
+}
+
+type Tone = "good" | "warn" | "bad" | "muted";
+const DOT: Record<Tone, string> = { good: "bg-emerald-400", warn: "bg-amber-400", bad: "bg-red-400", muted: "bg-zinc-500" };
+
+// one check on the Overview: a dot, a title, one line; tap to open the full card
+function Fold({ title, line, tone, open, onToggle, children }: { title: string; line: string; tone: Tone; open: boolean; onToggle: () => void; children?: ReactNode }) {
+  const ring = tone === "bad" ? "ring-red-400/30" : "ring-white/[0.08]";
+  return (
+    <div className={`overflow-hidden rounded-xl bg-white/[0.03] ring-1 ring-inset ${ring}`}>
+      <button onClick={onToggle} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-left active:bg-white/[0.04]">
+        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT[tone]}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-zinc-100">{title}</span>
+          <span className="block text-[13px] leading-snug text-zinc-400">{line}</span>
+        </span>
+        <span className="shrink-0 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs font-semibold text-zinc-300 ring-1 ring-inset ring-white/10">{open ? "Hide" : "Open"}</span>
+      </button>
+      {open && children && <div className="px-3.5 pb-3.5">{children}</div>}
+    </div>
+  );
+}
+
+function flowLine(stats: { k: string; net: number }[], alert: boolean): { line: string; tone: Tone } {
+  const s = stats.find((x) => x.k === "1h") ?? stats[0];
+  const when = s.k === "total" ? "since launch" : `in the last ${s.k}`;
+  const m = Math.abs(s.net) >= 1e6 ? `$${(Math.abs(s.net) / 1e6).toFixed(2)}M` : Math.abs(s.net) >= 1e3 ? `$${(Math.abs(s.net) / 1e3).toFixed(1)}K` : `$${Math.abs(s.net).toFixed(0)}`;
+  const line = `${s.net >= 0 ? "Net buying" : "Net selling"} ${m} ${when}${alert ? " · money and price disagree" : ""}`;
+  return { line, tone: alert ? "warn" : s.net >= 0 ? "good" : "warn" };
+}
+
+function big(n: number) {
+  return n >= 1e9 ? `$${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${n.toFixed(0)}`;
+}
+function CoinStats({ mcap, vol, launched }: { mcap: number | null; vol: number | null; launched: number | null }) {
+  const boxes: { k: string; v: string; hot?: boolean }[] = [];
+  if (mcap != null) boxes.push({ k: "Mkt cap", v: big(mcap) });
+  if (vol != null) boxes.push({ k: "Vol 24h", v: big(vol) });
+  if (launched) { const ms = Date.now() - launched; boxes.push({ k: ms < 864e5 ? "Brand new" : "Age", v: age(launched), hot: ms < 7 * 864e5 }); }
+  if (!boxes.length) return null;
+  return (
+    <div className={`grid gap-1.5 pt-1 ${boxes.length === 3 ? "grid-cols-3" : boxes.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+      {boxes.map((b) => (
+        <div key={b.k} className={`rounded-xl px-1 py-2 text-center ring-1 ring-inset ${b.hot ? "bg-amber-400/[0.08] ring-amber-400/25" : "bg-white/[0.03] ring-white/[0.06]"}`}>
+          <div className={`text-[11px] font-semibold uppercase tracking-wider ${b.hot ? "text-amber-300" : "text-zinc-400"}`}>{b.k}</div>
+          <div className={`num font-display text-[15px] font-bold ${b.hot ? "text-amber-100" : "text-zinc-100"}`}>{b.v}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// every token-level warning in one button; opens grouped as Danger / Heads-up / Good
+function SafetyCheck({ about, offSite, onAbout }: { about: ReturnType<typeof useAbout>["d"]; offSite: boolean; onAbout: () => void }) {
+  type Item = { text: string; tap?: () => void; title?: string };
+  const danger: Item[] = [], heads: Item[] = [], good: Item[] = [], info: Item[] = [];
+  const pw = about?.pairedWith;
+  const tapPair = pw && pw.symbol !== "SOL" && pw.symbol !== "USDC" ? () => openCoin(pw.mint) : undefined;
+  if (about?.permanentDelegate) danger.push({ text: "Someone can move or burn anyone's tokens", title: "A Token-2022 permanent delegate can move or burn tokens out of any wallet" });
+  if (about?.startsFrozen) danger.push({ text: "New wallets start frozen" });
+  if (about?.nonTransferable) danger.push({ text: "Token can't be transferred" });
+  if (about?.taxPct != null) heads.push({ text: `${about.taxPct % 1 ? about.taxPct.toFixed(2) : about.taxPct}% tax on every buy, sell and transfer`, title: "A Token-2022 transfer fee" });
+  if (offSite) heads.push({ text: `Made off pump.fun's site · address doesn't end in "pump"` });
+  if (about?.pump?.holderRewards) good.push({ text: `Holder rewards · paid in ${pw?.symbol === "SOL" || !pw ? "SOL" : `$${pw.symbol}`}`, tap: tapPair, title: "Trading fees are paid out to holders several times an hour" });
+  else if (about?.rewardsClaim) good.push({ text: "Says it pays holders · see About", tap: onAbout });
+  if (pw && pw.symbol !== "SOL") info.push({ text: `Paired with ${pw.symbol === "USDC" ? "USDC" : `$${pw.symbol}`}`, tap: tapPair });
+  const [picked, setOpen] = useState<boolean | null>(null);
+  const open = picked ?? danger.length > 0; // opens itself when there's danger, until the user taps
+  if (!danger.length && !heads.length && !good.length && !info.length) return null;
+  const sum = [danger.length && `${danger.length} danger`, heads.length && `${heads.length} heads-up`, good.length && `${good.length} good`].filter(Boolean).join(" · ") || "Nothing risky in the token's settings";
+  const tone: Tone = danger.length ? "bad" : heads.length ? "warn" : "good";
+  const box = tone === "bad" ? "bg-red-400/10 ring-red-400/35" : tone === "warn" ? "bg-amber-400/10 ring-amber-400/30" : "bg-emerald-400/[0.07] ring-emerald-400/25";
+  const subColor = tone === "bad" ? "text-red-200" : tone === "warn" ? "text-amber-200" : "text-emerald-200";
+  const group = (label: string, items: Item[], head: string, body: string) => items.length > 0 && (
+    <div>
+      <div className={`text-[11px] font-bold uppercase tracking-wider ${head}`}>{label}</div>
+      {items.map((x) => x.tap
+        ? <button key={x.text} onClick={x.tap} title={x.title} className={`mt-1 block text-left text-sm font-medium ${body}`}>{x.text} <span className="text-zinc-500">›</span></button>
+        : <p key={x.text} title={x.title} className={`mt-1 text-sm ${body}`}>{x.text}</p>)}
+    </div>
+  );
+  return (
+    <div className="space-y-1.5">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left ring-1 ring-inset ${box}`}>
+        <span className="flex shrink-0 gap-1">
+          {danger.map((_, i) => <span key={`d${i}`} className="h-2 w-2 rounded-full bg-red-400" />)}
+          {heads.map((_, i) => <span key={`h${i}`} className="h-2 w-2 rounded-full bg-amber-400" />)}
+          {good.map((_, i) => <span key={`g${i}`} className="h-2 w-2 rounded-full bg-emerald-400" />)}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-zinc-100">Safety check</span>
+          <span className={`block text-[13px] ${subColor}`}>{sum}</span>
+        </span>
+        <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <div className="space-y-2.5 rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.07]">
+          {group("Danger", danger, "text-red-300", "text-red-100")}
+          {group("Heads-up", heads, "text-amber-300", "text-amber-100")}
+          {group("Good", good, "text-emerald-300", "text-emerald-100")}
+          {group("Info", info, "text-zinc-400", "text-zinc-200")}
+        </div>
+      )}
     </div>
   );
 }
