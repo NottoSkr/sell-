@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { openSwap, SWAP_FEE_NOTE } from "./swap";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
-import { openWallet, openCoin, setCurrentCoin } from "./WalletRecord";
+import { openWallet, openCoin, setCurrentCoin, ShareButton } from "./WalletRecord";
 import { useInsights, AllTimeTraders, Holders, useLiveHolders, useHolderLabels, labelTag } from "./Insights";
 import { findLinked, linkedText, verdict, redFlags, sameTxRoundTrips } from "./edge";
 
@@ -370,6 +370,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           <button onClick={() => setLive(!live)} className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ring-inset ${live ? "bg-emerald-400/10 text-emerald-300 ring-emerald-400/30" : "bg-white/[0.04] text-zinc-400 ring-white/10"}`}>
             <span className={`h-2 w-2 rounded-full bg-current ${live ? "live-dot" : ""}`} />{live ? (streaming ? "Live" : "Live · 10s") : "Paused"}
           </button>
+          <ShareButton kind="c" addr={mint} title={`${meta?.symbol ?? "Coin"} on coinfyi`} />
           {onClose && <button onClick={onClose} aria-label="Close coin" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.04] text-zinc-400 ring-1 ring-inset ring-white/10 active:bg-white/10">✕</button>}
         </div>
         {priceNow != null && (

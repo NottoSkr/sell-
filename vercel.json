@@ -12,5 +12,15 @@
       "path": "/api/cron/compact",
       "schedule": "7 * * * *"
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/c/:c",
+      "destination": "/api/share?c=:c"
+    },
+    {
+      "source": "/w/:w",
+      "destination": "/api/share?w=:w"
+    }
   ]
 }
