@@ -397,7 +397,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         </div>
       </div>
 
-      {(offSite || about?.pump?.holderRewards || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
+      {(offSite || about?.pump?.holderRewards || about?.taxPct != null || about?.rewardsClaim || (about?.pairedWith && about.pairedWith.symbol !== "SOL")) && (
         <div className="-mt-2 flex flex-wrap gap-1.5">
           {(() => {
             const pw = about?.pairedWith;
@@ -412,6 +412,18 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               {about?.pump?.holderRewards && (
                 <button onClick={tap} disabled={!tap} title="Trading fees are paid out to holders several times an hour"
                   className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 enabled:active:bg-emerald-400/20">🎁 Holder rewards · paid in {pw?.symbol ?? "SOL"}{arrow}</button>
+              )}
+              {about?.taxPct != null && (
+                <span title="A Token-2022 transfer fee: this % is taken from every buy, sell and transfer"
+                  className="rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/25">
+                  🧾 {about.taxPct % 1 ? about.taxPct.toFixed(2) : about.taxPct}% tax on every trade
+                </span>
+              )}
+              {!about?.pump?.holderRewards && about?.rewardsClaim && (
+                <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                  className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/25 active:bg-emerald-400/20">
+                  🎁 Says it pays holders<span className="text-zinc-500"> ›</span>
+                </button>
               )}
               {pw && pw.symbol !== "SOL" && (
                 <button onClick={tap} disabled={!tap}
