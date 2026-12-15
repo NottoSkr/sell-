@@ -68,26 +68,115 @@ function upgrade(d: { record: Rec | null; coins: Coin[]; label?: string | null }
   return { ...d, record, coins };
 }
 
-// The wallet's results across all Solana coins, from CoinGecko. Shows even when coinfyi hasn't seen it trade yet.
-function AllTime({ w }: { w: string }) {
-  const [d, setD] = useState<{ realized: number | null; unrealized: number | null; tokens: number | null } | null>(null);
+// The full picture of the wallet from CoinGecko's wallet data: all-time results, what it holds now,
+// best and worst coins, its latest trades, and who funded it. Shows even when coinfyi hasn't seen it trade.
+type PCoin = { mint: string; symbol: string | null; image: string | null };
+type Profile = {
+  realized: number | null; unrealized: number | null; tokens: number | null; wins: number; decided: number;
+  funded: { by: string | null; name: string | null; kind: string | null; at: number | null } | null;
+  holdings: (PCoin & { usd: number | null; liquidity: number | null })[]; holdingUsd: number;
+  best: (PCoin & { pnl: number; bought: number })[]; worst: (PCoin & { pnl: number; bought: number })[];
+  recent: (PCoin & { t: number; k: "b" | "s"; usd: number | null })[]; tradesWeek: number; tradesWeekMore: boolean;
+};
+const ago = (t: number) => {
+  const m = (Date.now() - t) / 60e3;
+  return m < 60 ? `${Math.max(1, Math.round(m))}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+};
+const age = (t: number) => {
+  const d = (Date.now() - t) / 864e5;
+  return d < 1 ? "less than a day old" : d < 60 ? `${Math.round(d)} days old` : d < 730 ? `${Math.round(d / 30)} months old` : `${(d / 365).toFixed(1)} years old`;
+};
+const plain = (n: number | null) => (n == null ? "—" : usd(n).replace("+", ""));
+
+function CoinRow({ c, right, sub, onOpen }: { c: PCoin; right: React.ReactNode; sub?: string; onOpen: (m: string) => void }) {
+  return (
+    <button onClick={() => onOpen(c.mint)} className="flex w-full items-center justify-between gap-2 border-b border-white/[0.05] py-2 text-left active:bg-white/[0.04]">
+      <div className="flex min-w-0 items-center gap-2.5">
+        {c.image ? <img src={c.image} alt="" className="h-7 w-7 shrink-0 rounded-full" /> : <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[9px] font-bold text-zinc-400">{(c.symbol ?? "?").slice(0, 3)}</div>}
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold">{c.symbol ?? short(c.mint)}</div>
+          {sub && <div className="num text-[11px] text-zinc-500">{sub}</div>}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {right}
+        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.05] text-xs text-zinc-400 ring-1 ring-inset ring-white/10">›</span>
+      </div>
+    </button>
+  );
+}
+
+function Head({ children }: { children: React.ReactNode }) {
+  return <div className="mt-5 mb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{children}</div>;
+}
+
+function AllTime({ w, onOpen }: { w: string; onOpen: (mint: string) => void }) {
+  const [d, setD] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    setD(null);
+    setD(null); setLoading(true);
     let dead = false;
-    fetch(`/api/wallet-pnl?w=${w}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead) setD(j); }).catch(() => {});
+    fetch(`/api/wallet-profile?w=${w}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead) setD(j); })
+      .catch(() => {}).finally(() => !dead && setLoading(false));
     return () => { dead = true; };
   }, [w]);
-  if (!d || (d.realized == null && d.unrealized == null)) return null;
+  if (loading) return <div className="mt-4 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-white/[0.03]" />)}</div>;
+  if (!d || (d.realized == null && d.unrealized == null && !d.holdings?.length)) return null;
   const tone = (n: number | null) => (n == null ? "text-zinc-300" : n >= 0 ? "text-emerald-300" : "text-red-300");
+  const f = d.funded;
   return (
-    <div className="mt-4 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
-      <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">All Solana coins · CoinGecko</div>
-      <div className="mt-1 grid grid-cols-3 gap-2">
-        <div><div className="text-[10px] text-zinc-500">Cashed out</div><div className={`num font-display font-bold ${tone(d.realized)}`}>{d.realized != null ? usd(d.realized) : "—"}</div></div>
-        <div><div className="text-[10px] text-zinc-500">Still open</div><div className={`num font-display font-bold ${tone(d.unrealized)}`}>{d.unrealized != null ? usd(d.unrealized) : "—"}</div></div>
-        <div><div className="text-[10px] text-zinc-500">Coins traded</div><div className="num font-display font-bold">{d.tokens ?? "—"}</div></div>
+    <>
+      {f && (f.at || f.by) && (
+        <p className="mt-3 text-xs text-zinc-400">
+          {f.at ? <>Wallet first funded <b className="text-zinc-200">{new Date(f.at).toLocaleDateString()}</b> ({age(f.at)})</> : "First funding"}
+          {f.by && <> by <button onClick={() => openWallet(f.by!, f.name)} className="font-mono text-amber-200 underline">{f.name ?? short(f.by)}</button></>}
+          {f.kind === "busy" && " · too many transactions to trace the first funder"}
+        </p>
+      )}
+      <div className="mt-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">All Solana coins · CoinGecko</div>
+        <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-2 sm:grid-cols-4">
+          <div><div className="text-[10px] text-zinc-500">Cashed out</div><div className={`num font-display font-bold ${tone(d.realized)}`}>{d.realized != null ? usd(d.realized) : "—"}</div></div>
+          <div><div className="text-[10px] text-zinc-500">Still open</div><div className={`num font-display font-bold ${tone(d.unrealized)}`}>{d.unrealized != null ? usd(d.unrealized) : "—"}</div></div>
+          <div><div className="text-[10px] text-zinc-500">Coins made money</div><div className="num font-display font-bold">{d.decided ? `${d.wins} of ${d.decided}` : "—"}</div></div>
+          <div><div className="text-[10px] text-zinc-500">Trades last 7 days</div><div className="num font-display font-bold">{d.tradesWeek}{d.tradesWeekMore ? "+" : ""}</div></div>
+        </div>
       </div>
-    </div>
+
+      {d.holdings.length > 0 && (
+        <>
+          <Head>Holding now · {plain(d.holdingUsd)}</Head>
+          {d.holdings.map((h) => (
+            <CoinRow key={h.mint} c={h} onOpen={onOpen}
+              sub={h.liquidity != null ? `pools hold ${plain(h.liquidity)}` : undefined}
+              right={<span className="num text-sm font-semibold">{plain(h.usd)}</span>} />
+          ))}
+        </>
+      )}
+
+      {d.recent.length > 0 && (
+        <>
+          <Head>Latest trades</Head>
+          {d.recent.map((t, i) => (
+            <CoinRow key={`${t.mint}${i}`} c={t} onOpen={onOpen} sub={ago(t.t)}
+              right={<span className={`num text-sm font-semibold ${t.k === "b" ? "text-emerald-300" : "text-red-300"}`}>{t.k === "b" ? "Bought" : "Sold"} {plain(t.usd)}</span>} />
+          ))}
+        </>
+      )}
+
+      {d.best.length > 0 && (
+        <>
+          <Head>Best coins</Head>
+          {d.best.map((c) => <CoinRow key={c.mint} c={c} onOpen={onOpen} sub={`put in ${plain(c.bought)}`} right={<span className="num text-sm font-semibold text-emerald-300">{usd(c.pnl)}</span>} />)}
+        </>
+      )}
+      {d.worst.length > 0 && (
+        <>
+          <Head>Worst coins</Head>
+          {d.worst.map((c) => <CoinRow key={c.mint} c={c} onOpen={onOpen} sub={`put in ${plain(c.bought)}`} right={<span className="num text-sm font-semibold text-red-300">{usd(c.pnl)}</span>} />)}
+        </>
+      )}
+    </>
   );
 }
 
@@ -175,15 +264,16 @@ export default function WalletRecord() {
         {err && <p className="mt-4 rounded-xl bg-red-400/10 p-3 text-red-300 ring-1 ring-inset ring-red-400/30">{err}</p>}
         {!data && !err && <CoinFlip label="Reading this wallet’s trades…" />}
 
-        {data && <AllTime w={w} />}
+        {data && <AllTime w={w} onOpen={(m) => { setW(""); openCoin(m); }} />}
 
-        {data && !r && <p className="mt-4 text-zinc-400">{watched.some((x) => x.w === w)
-          ? "No finished buys to score yet. Its trades are being saved, so its record fills in as it buys and sells (checked every 15 minutes)."
-          : "coinfyi hasn’t seen this wallet buy anything yet. Tap ☆ Watch to start saving its trades on every coin."}</p>}
+        {data && !r && <p className="mt-5 text-xs text-zinc-500">{watched.some((x) => x.w === w)
+          ? "coinfyi’s own trade-by-trade record for this wallet fills in as it buys and sells (checked every 15 minutes)."
+          : "Tap ☆ Watch to also save this wallet’s trades on every coin, for coinfyi’s own track record."}</p>}
 
         {r && (
           <>
-            <div className="mt-4 grid grid-cols-2 gap-2">
+            <Head>coinfyi’s own record</Head>
+            <div className="grid grid-cols-2 gap-2">
               <Stat k="Total profit" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
               <Stat k="Coins won" v={decided ? `${r.wins} of ${decided} coins` : "—"} tone={decided && r.wins / decided >= 0.5 ? "good" : decided ? "bad" : undefined} />
               <Stat k="Got in first hour" v={r.coins ? `${r.earlyBuys} of ${r.coins} coins` : "—"} />
@@ -222,7 +312,7 @@ export default function WalletRecord() {
         )}
 
         <p className="mt-4 text-[11px] text-zinc-500">
-          From trades coinfyi has seen{r?.firstSeen ? ` since ${new Date(r.firstSeen).toLocaleDateString()}` : ""}, main pool only. Not this wallet’s full history. Not financial advice.
+          All Solana coins, holdings and latest trades come from CoinGecko. coinfyi’s own record is from trades coinfyi has seen{r?.firstSeen ? ` since ${new Date(r.firstSeen).toLocaleDateString()}` : ""}, main pool only. Not financial advice.
         </p>
       </div>
     </div>
