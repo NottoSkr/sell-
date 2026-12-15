@@ -466,6 +466,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               )}
             </div>
           )}
+          <SellImpact mint={mint} />
           {linked && (() => {
             const t = linkedText(linked);
             const hot = linked.status === "selling";
@@ -616,6 +617,42 @@ function Seg<T extends string>({ value, onChange, options }: { value: T; onChang
       {options.map(([k, label]) => (
         <button key={k} onClick={() => onChange(k)} className={`rounded-full px-3 py-1.5 ${value === k ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 active:bg-white/10"}`}>{label}</button>
       ))}
+    </div>
+  );
+}
+
+// "If you sell right now": Jupiter's real quotes for $1K / $10K / $100K, so "can I get out" is a number
+function SellImpact({ mint }: { mint: string }) {
+  const [d, setD] = useState<{ sells: { usd: number; get: number | null; impact: number | null }[] } | null>(null);
+  useEffect(() => {
+    let dead = false; setD(null);
+    fetch(`/api/impact?mint=${mint}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j)).catch(() => {});
+    return () => { dead = true; };
+  }, [mint]);
+  if (!d?.sells?.length) return null;
+  const k = (n: number) => (n >= 1000 ? `$${n / 1000}K` : `$${n}`);
+  const money = (n: number) => (n >= 1e3 ? `$${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : `$${n.toFixed(0)}`);
+  return (
+    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]">
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🚪 If you sold right now</div>
+      <div className="grid grid-cols-3 gap-2">
+        {d.sells.map((s) => {
+          const lost = s.get != null ? 1 - s.get / s.usd : null;
+          const tone = lost == null ? "text-zinc-400" : lost < 0.02 ? "text-emerald-300" : lost < 0.1 ? "text-amber-200" : "text-red-300";
+          return (
+            <div key={s.usd} className="rounded-lg bg-white/[0.03] px-2.5 py-2 ring-1 ring-inset ring-white/[0.06]">
+              <div className="text-[11px] text-zinc-500">Sell {k(s.usd)}</div>
+              {s.get == null ? <div className="num font-semibold text-red-300">No route</div> : (
+                <>
+                  <div className="num font-display font-semibold">get {money(s.get)}</div>
+                  <div className={`num text-[11px] font-semibold ${tone}`}>{lost! <= 0.0005 ? "≈ full value" : `−${(lost! * 100).toFixed(lost! < 0.1 ? 1 : 0)}%`}</div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[11px] text-zinc-500">USDC you’d get back, from Jupiter’s live route across every pool, fees included. Changes with every trade.</p>
     </div>
   );
 }
