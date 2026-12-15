@@ -9,6 +9,7 @@ type AboutData = {
   pump?: { holderRewards: boolean; cashback: boolean; mayhem: boolean } | null;
   pairedWith?: { mint: string; symbol: string } | null;
   taxPct?: number | null; transferHook?: string | null; rewardsClaim?: string | null;
+  permanentDelegate?: string | null; startsFrozen?: boolean; nonTransferable?: boolean; confidential?: boolean; token2022?: boolean;
 };
 
 const cache = new Map<string, AboutData>();
@@ -96,6 +97,11 @@ export default function About({ mint, mcap, launched }: { mint: string; mcap: nu
         {d.pump && <Fact k="Holder rewards" v={d.pump.holderRewards ? `On · paid in ${d.pairedWith?.symbol ?? "SOL"}` : "Off"} tone={d.pump.holderRewards ? "good" : undefined} />}
         {d.pump?.cashback && <Fact k="Cashback coin" v="Yes · traders earn back fees" />}
         {d.taxPct != null && <Fact k="Tax on every transfer" v={`${d.taxPct % 1 ? d.taxPct.toFixed(2) : d.taxPct}% · built into the token`} tone={d.taxPct >= 5 ? "bad" : "warn"} />}
+        {d.token2022 && <Fact k="Token program" v="Token-2022 (has extra settings)" />}
+        {d.permanentDelegate && <Fact k="Permanent delegate" v={`${short(d.permanentDelegate)} can move or burn tokens from any wallet`} tone="bad" />}
+        {d.startsFrozen && <Fact k="New wallets" v="Start frozen until unfrozen" tone="bad" />}
+        {d.nonTransferable && <Fact k="Transfers" v="Can't be sent or sold" tone="bad" />}
+        {d.confidential && <Fact k="Confidential transfers" v="On · some amounts can be hidden" tone="warn" />}
         {d.transferHook && <Fact k="Transfer hook" v={`Runs ${short(d.transferHook)} on every transfer`} tone="warn" />}
         {d.launchpad && <Fact k="Bonding curve" v={d.launchpad.done ? "Graduated ✓" : `${(d.launchpad.pct ?? 0).toFixed(0)}% filled`} tone={d.launchpad.done ? "good" : "warn"} />}
         {d.rewardsClaim && <div className="col-span-2 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
