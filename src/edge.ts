@@ -104,6 +104,30 @@ export function sameTxRoundTrips(trades: Trade[]): number {
 // ---------- red flags: wash trading, no real trading, airdropped holders ----------
 
 /**
+ * The wash-trading and same-transaction warnings from summed numbers, so the home feed can have the database
+ * add them up instead of downloading every trade. n = trades, total/top5/roundTrip = USD volume (all, top 5
+ * wallets, wallets ending within 15% of flat), sameTx = trades whose wallet also traded the other side in that tx.
+ */
+export function washFlags(o: { n: number; total: number; top5: number; roundTrip: number; sameTx: number; vol24: number | null; mcap: number | null }): string[] {
+  const out: string[] = [];
+  const ratio = o.vol24 != null && o.mcap ? o.vol24 / o.mcap : 0;
+  let top5Share = o.n >= 200 && o.total > 0 ? o.top5 / o.total : 0;
+  let roundTripShare = o.n >= 200 && o.total > 0 ? o.roundTrip / o.total : 0;
+  const why: string[] = [];
+  if (ratio >= 20) why.push(`24h volume is ${ratio >= 100 ? Math.round(ratio) : ratio.toFixed(0)}× its market cap`);
+  // market makers on big healthy coins also trade back and forth, so the wallet signals only count
+  // when volume is already outsized for the coin's size (wash trading's whole point is fake volume)
+  if (ratio < 3) { top5Share = 0; roundTripShare = 0; }
+  if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
+  if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
+  if (ratio >= 50 || why.length >= 2) { const t = why.join(". "); out.push(`${t[0].toUpperCase()}${t.slice(1)}.`); }
+  // same-transaction buy+sell padding (a fact, counted straight from the trades)
+  if (o.n >= 100 && o.sameTx / o.n >= 0.3)
+    out.push(`${Math.round((o.sameTx / o.n) * 100)}% of trades are a wallet buying and selling in the same transaction (${o.sameTx.toLocaleString()} of ${o.n.toLocaleString()}). pump.fun's site can't do that.`);
+  return out;
+}
+
+/**
  * Hard warnings that go at the top of the Quick read. Each needs a clear, explainable signal:
  *  - wash trading: 24h volume many times the market cap, and/or a handful of wallets doing most of the volume
  *    while buying and selling back and forth (round-trips) so they end up holding about the same.
@@ -118,41 +142,20 @@ export function redFlags(o: {
   const out: string[] = [];
   const { trades, vol24, mcap, ageMs, holders } = o;
 
-  // wash trading
-  const ratio = vol24 != null && mcap ? vol24 / mcap : 0;
-  let roundTripShare = 0, top5Share = 0;
+  // wash-trading inputs from the trades (same numbers the database can compute itself, see washFlags)
+  let total = 0, top5 = 0, rt = 0;
   if (trades.length >= 200) {
     const by = new Map<string, { b: number; s: number }>();
-    let total = 0;
     for (const t of trades) {
       const x = by.get(t.w) ?? { b: 0, s: 0 };
       if (t.k === "b") x.b += t.usd; else x.s += t.usd;
       by.set(t.w, x); total += t.usd;
     }
-    if (total > 0) {
-      const vols = [...by.values()].map((x) => x.b + x.s).sort((a, b) => b - a);
-      top5Share = vols.slice(0, 5).reduce((a, b) => a + b, 0) / total;
-      // wallets that both bought and sold, ending within 15% of flat
-      let rt = 0;
-      for (const x of by.values()) if (x.b > 0 && x.s > 0 && Math.abs(x.b - x.s) <= 0.15 * (x.b + x.s)) rt += x.b + x.s;
-      roundTripShare = rt / total;
-    }
+    top5 = [...by.values()].map((x) => x.b + x.s).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0);
+    // wallets that both bought and sold, ending within 15% of flat
+    for (const x of by.values()) if (x.b > 0 && x.s > 0 && Math.abs(x.b - x.s) <= 0.15 * (x.b + x.s)) rt += x.b + x.s;
   }
-  const why: string[] = [];
-  if (ratio >= 20) why.push(`24h volume is ${ratio >= 100 ? Math.round(ratio) : ratio.toFixed(0)}× its market cap`);
-  // market makers on big healthy coins also trade back and forth, so the wallet signals only count
-  // when volume is already outsized for the coin's size (wash trading's whole point is fake volume)
-  if (ratio < 3) { top5Share = 0; roundTripShare = 0; }
-  if (top5Share >= 0.5) why.push(`5 wallets did ${Math.round(top5Share * 100)}% of the trading`);
-  if (roundTripShare >= 0.5) why.push(`${Math.round(roundTripShare * 100)}% of volume is wallets buying and selling back and forth`);
-  if (ratio >= 50 || why.length >= 2) { const t = why.join(". "); out.push(`${t[0].toUpperCase()}${t.slice(1)}.`); }
-
-  // same-transaction buy+sell padding (a fact, counted straight from the trades)
-  if (trades.length >= 100) {
-    const rt = sameTxRoundTrips(trades);
-    if (rt / trades.length >= 0.3)
-      out.push(`${Math.round((rt / trades.length) * 100)}% of trades are a wallet buying and selling in the same transaction (${rt.toLocaleString()} of ${trades.length.toLocaleString()}). pump.fun's site can't do that.`);
-  }
+  out.push(...washFlags({ n: trades.length, total, top5, roundTrip: rt, sameTx: trades.length >= 100 ? sameTxRoundTrips(trades) : 0, vol24, mcap }));
 
   // dead coin
   if (vol24 != null && vol24 < 1000 && (ageMs == null || ageMs > 30 * 60e3))
