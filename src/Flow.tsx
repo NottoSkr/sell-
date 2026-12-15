@@ -496,6 +496,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             </div>
           )}
           <SellImpact mint={mint} />
+          <LaunchCard mint={mint} dev={about?.dev ?? null} />
           {linked && (() => {
             const t = linkedText(linked);
             const hot = linked.status === "selling";
@@ -682,6 +683,86 @@ function SellImpact({ mint }: { mint: string }) {
         })}
       </div>
       <p className="mt-2 text-[11px] text-zinc-500">USDC you’d get back, from Jupiter’s live route across every pool, fees included. Changes with every trade.</p>
+    </div>
+  );
+}
+
+// "How it launched": the creator, what they bought in the creation transaction, buys that landed in the same block
+// (bundled launch), and the creator's other coins with what they're worth now. Facts only.
+type LaunchData = {
+  launch: { at: number | null; by: string; devBuyPct: number | null;
+    sameBlock: { txs: number; wallets: number; pct: number | null; top: { w: string; pct: number | null }[] } } | null;
+  dev: string | null;
+  devCoins: { scanned: number; coins: { mint: string; at: number | null; symbol: string | null; image: string | null; mcap: number | null; listed: boolean }[] } | null;
+};
+function LaunchCard({ mint, dev }: { mint: string; dev: string | null }) {
+  const [d, setD] = useState<LaunchData | null>(null);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let dead = false; setD(null);
+    fetch(`/api/launch?mint=${mint}${dev ? `&dev=${dev}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((j) => !dead && setD(j)).catch(() => {});
+    return () => { dead = true; };
+  }, [mint, dev]);
+  const l = d?.launch, dc = d?.devCoins;
+  if (!l && !dc?.coins.length) return null;
+  const p = (n: number | null) => (n == null ? "—" : n < 0.1 ? "<0.1%" : `${n.toFixed(n < 10 ? 1 : 0)}%`);
+  const mc = (n: number | null) => (n == null ? "no price" : n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(0)}K` : `$${n.toFixed(0)}`);
+  const date = (t: number | null) => (t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "?");
+  const coins = dc?.coins ?? [];
+  const under10k = coins.filter((c) => c.mcap == null || c.mcap < 10_000).length;
+  const shown = all ? coins : coins.slice(0, 4);
+  const sb = l?.sameBlock;
+  const bundled = !!sb && sb.wallets > 0;
+  return (
+    <div className="rounded-xl bg-white/[0.03] p-3.5 ring-1 ring-inset ring-white/[0.08]">
+      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">🧬 How it launched</div>
+      {l && (
+        <div className="space-y-1.5 text-sm text-zinc-200">
+          <p>Created {date(l.at)} by{" "}
+            <button onClick={() => openWallet(l.by, "Creator")} className="rounded-md bg-white/[0.06] px-1.5 font-mono text-[12px] text-amber-200 ring-1 ring-inset ring-white/10">{l.by.slice(0, 4)}…{l.by.slice(-4)} ›</button>
+          </p>
+          {l.devBuyPct != null && l.devBuyPct >= 0.1 && <p>Creator bought <b>{p(l.devBuyPct)}</b> of supply at launch.</p>}
+          {bundled ? (
+            <p className={(sb!.pct ?? 0) >= 10 ? "text-red-200" : "text-amber-100"}>
+              <b>{sb!.wallets} wallet{sb!.wallets === 1 ? "" : "s"}</b> bought in the same block the coin was created, getting <b>{p(sb!.pct)}</b> of supply.
+            </p>
+          ) : <p className="text-zinc-400">No other wallets bought in the creation block.</p>}
+          {bundled && sb!.top.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {sb!.top.map((x) => (
+                <button key={x.w} onClick={() => openWallet(x.w, null)}
+                  className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-zinc-300 ring-1 ring-inset ring-white/10 active:bg-white/10">
+                  {x.w.slice(0, 4)}…{x.w.slice(-4)} · {p(x.pct)} ›
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {dc && (
+        <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+          <p className="text-sm text-zinc-200">
+            {coins.length === 0 ? "No other coins made by this creator in its last " + dc.scanned + " transactions."
+              : <>Creator made <b>{coins.length}</b> other coin{coins.length === 1 ? "" : "s"} in its last {dc.scanned} transactions{coins.length ? <>: <b>{under10k}</b> now under $10K or no price.</> : "."}</>}
+          </p>
+          {shown.map((c) => (
+            <button key={c.mint} onClick={() => openCoin(c.mint)}
+              className="mt-1.5 flex w-full items-center gap-2.5 rounded-lg bg-white/[0.03] px-2.5 py-1.5 text-left ring-1 ring-inset ring-white/[0.06] active:bg-white/[0.06]">
+              {c.image ? <img src={c.image} alt="" className="h-6 w-6 rounded-full" /> : <span className="h-6 w-6 rounded-full bg-zinc-800" />}
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.symbol ?? `${c.mint.slice(0, 4)}…${c.mint.slice(-4)}`}</span>
+              <span className="text-[11px] text-zinc-500">{date(c.at)}</span>
+              <span className={`num text-sm font-semibold ${c.mcap != null && c.mcap >= 100_000 ? "text-emerald-300" : "text-zinc-400"}`}>MC {mc(c.mcap)}</span>
+              <span className="text-zinc-500">›</span>
+            </button>
+          ))}
+          {coins.length > 4 && (
+            <button onClick={() => setAll(!all)} className="mt-2 w-full rounded-lg bg-white/[0.05] py-1.5 text-xs font-semibold text-zinc-300 ring-1 ring-inset ring-white/10">
+              {all ? "Show fewer" : `Show all ${coins.length}`}
+            </button>
+          )}
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-zinc-500">From the coin's first transactions and the creator wallet's last 100 (Helius). Market caps from CoinGecko, right now.</p>
     </div>
   );
 }
