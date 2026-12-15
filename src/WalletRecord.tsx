@@ -36,7 +36,7 @@ export const setCurrentCoin = (mint: string) => { currentCoin = mint; };
 const usd = (n: number) => {
   const a = Math.abs(n), s = n < 0 ? "−" : n > 0 ? "+" : "";
   if (a > 0 && a < 1) return `${s}<$1`;
-  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
+  return a >= 1e9 ? `${s}$${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
 };
 const hold = (m: number | null) => (m == null ? "—" : m < 1 ? "<1 min" : m < 60 ? `${Math.round(m)} min` : m < 1440 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} days`);
 const short = (w: string) => `${w.slice(0, 4)}…${w.slice(-4)}`;
