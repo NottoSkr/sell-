@@ -72,7 +72,7 @@ function upgrade(d: { record: Rec | null; coins: Coin[]; label?: string | null }
 // best and worst coins, its latest trades, and who funded it. Shows even when coinfyi hasn't seen it trade.
 type PCoin = { mint: string; symbol: string | null; image: string | null };
 type Profile = {
-  realized: number | null; unrealized: number | null; tokens: number | null; wins: number; decided: number;
+  realized: number | null; unrealized: number | null; tokens: number | null; wins: number | null; decided: number | null;
   funded: { by: string | null; name: string | null; kind: string | null; at: number | null } | null;
   holdings: (PCoin & { usd: number | null; liquidity: number | null })[]; holdingUsd: number;
   best: (PCoin & { pnl: number; bought: number })[]; worst: (PCoin & { pnl: number; bought: number })[];
@@ -138,7 +138,8 @@ function AllTime({ w, onOpen }: { w: string; onOpen: (mint: string) => void }) {
         <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-2 sm:grid-cols-4">
           <div><div className="text-[10px] text-zinc-500">Cashed out</div><div className={`num font-display font-bold ${tone(d.realized)}`}>{d.realized != null ? usd(d.realized) : "—"}</div></div>
           <div><div className="text-[10px] text-zinc-500">Still open</div><div className={`num font-display font-bold ${tone(d.unrealized)}`}>{d.unrealized != null ? usd(d.unrealized) : "—"}</div></div>
-          <div><div className="text-[10px] text-zinc-500">Coins made money</div><div className="num font-display font-bold">{d.decided ? `${d.wins} of ${d.decided}` : "—"}</div></div>
+          {d.decided ? <div><div className="text-[10px] text-zinc-500">Coins made money</div><div className="num font-display font-bold">{d.wins} of {d.decided}</div></div>
+            : <div><div className="text-[10px] text-zinc-500">Coins traded</div><div className="num font-display font-bold">{d.tokens?.toLocaleString() ?? "—"}</div></div>}
           <div><div className="text-[10px] text-zinc-500">Trades last 7 days</div><div className="num font-display font-bold">{d.tradesWeek}{d.tradesWeekMore ? "+" : ""}</div></div>
         </div>
       </div>
