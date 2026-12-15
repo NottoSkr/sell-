@@ -76,7 +76,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       wins: complete ? wins : null, decided: complete ? decided.length : null,
       funded: fund ? { by: fund.funder, name: fund.name, kind: fund.kind, at: fund.at } : null,
       holdings: holdings.map(dress), holdingUsd: holdings.reduce((s, h) => s + (h.usd ?? 0), 0),
-      best: best.map(dress), worst: worst.map(dress), recent: recent.map(dress), tradesWeek: week, tradesWeekMore: week >= 40, tradesRaw: (tr?.data ?? []).length,
+      best: best.map(dress), worst: worst.map(dress), recent: recent.map(dress), tradesWeek: (tr?.data ?? []).length, tradesWeekMore: (tr?.data ?? []).length >= 40,
       errors: Object.keys(errors).length ? errors : undefined,
     });
   } catch (e) {
