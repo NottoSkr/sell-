@@ -17,6 +17,7 @@ type Bag = {
   liquidityUsd: number | null; volume24h: number | null;
   topPool: { address: string; name: string | null; reserveUsd: number } | null;
   exit: { maxAt5pct: number; impactFullBag: number | null };
+  lend?: { asset: string; withdrawableUsd: number; apy: number | null };
 };
 type Cash = { usd: number; rows: { symbol: string; amount: number; usd: number | null }[] };
 type Check = {
@@ -44,6 +45,7 @@ const TONE: Record<Tone, string> = {
 const DOT: Record<Tone, string> = { good: "bg-emerald-400", warn: "bg-amber-400", bad: "bg-red-400", muted: "bg-zinc-400" };
 
 function verdict(b: Bag): { label: string; tone: Tone } {
+  if (b.lend) return (b.value ?? 0) <= b.lend.withdrawableUsd ? { label: "Withdraw anytime", tone: "good" } : { label: "Withdraw limited", tone: "warn" };
   const i = b.exit.impactFullBag;
   if (!b.topPool || !b.topPool.reserveUsd) return { label: "No exit", tone: "bad" };
   if (i == null) return { label: "Unknown", tone: "muted" };
@@ -171,7 +173,7 @@ function BagCard({ b }: { b: Bag }) {
 
   async function toggle() {
     setOpen(!open);
-    if (check || open) return;
+    if (check || open || b.lend) return;
     setErr(""); // retry after an earlier failure
     try {
       setCheck(await getJson<Check>(`/api/check?mint=${encodeURIComponent(b.mint)}&pool=${encodeURIComponent(b.topPool?.address ?? "")}`));
@@ -185,13 +187,27 @@ function BagCard({ b }: { b: Bag }) {
         <div className="min-w-0 flex-1">
           <div className="truncate font-display text-[17px] font-semibold leading-tight">{b.symbol}</div>
           {b.name && b.name !== b.symbol && <div className="truncate text-xs text-zinc-500">{b.name}</div>}
-          <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && <span className="text-zinc-500"> · {fmtPrice(b.price)} each</span>}</div>
+          <div className="num text-sm text-zinc-400">{usd(b.value)}{b.price != null && !b.lend && <span className="whitespace-nowrap text-zinc-500"> · {fmtPrice(b.price)} each</span>}{b.lend?.apy != null && <span className="whitespace-nowrap text-emerald-300/80"> · earning {b.lend.apy.toFixed(1)}%</span>}</div>
         </div>
         <Chip tone={v.tone}>{v.label}</Chip>
         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/10 transition ${open ? "rotate-180" : ""}`}>⌄</span>
       </button>
 
-      {open && (
+      {open && b.lend && (
+        <div className="space-y-3 border-t border-white/[0.06] p-4 text-sm">
+          <p className="text-zinc-300">This is a deposit in Jupiter Lend. It turns back into {b.lend.asset} when you withdraw. It isn’t sold in a pool, so price impact doesn’t apply.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Stat k={`Worth in ${b.lend.asset}`} v={usd(b.value)} />
+            <Stat k="Vault can pay out now" v={usd(b.lend.withdrawableUsd)} tone={(b.value ?? 0) <= b.lend.withdrawableUsd ? "good" : "warn"} />
+            <Stat k="Earning" v={b.lend.apy != null ? `${b.lend.apy.toFixed(2)}% a year` : "—"} />
+          </div>
+          <a href="https://jup.ag/lend/earn" target="_blank" rel="noreferrer"
+            className="block rounded-xl bg-emerald-400 py-3 text-center font-semibold text-zinc-950 active:bg-emerald-300">Manage on Jupiter Lend ↗</a>
+          <p className="text-xs text-zinc-500">Value and payout room from Jupiter Lend’s live vault data. Not financial advice.</p>
+        </div>
+      )}
+
+      {open && !b.lend && (
         <div className="space-y-3 border-t border-white/[0.06] p-4 text-sm">
           <div className="grid grid-cols-2 gap-2">
             <Stat k="Sell whole bag" v={hit == null ? "—" : `−${(hit * 100).toFixed(1)}% price`} tone={v.tone === "muted" ? undefined : v.tone} />
@@ -419,7 +435,7 @@ export default function App() {
                 {bags.map((b) => <BagCard key={b.mint} b={b} />)}
                 <div className="space-y-1 px-1 text-xs text-zinc-500">
                   {small && small.count > 0 && <p>+ {small.count} small {small.count === 1 ? "holding" : "holdings"} under $0.50 each (about {usd(small.usd)} total) not shown.</p>}
-                  <p>Not shown yet: positions inside DeFi apps (lending like Jupiter Lend, liquidity pools, staking in apps).</p>
+                  <p>Jupiter Lend Earn deposits are shown. Not shown yet: borrow loops and positions inside other DeFi apps (liquidity pools, staking in apps).</p>
                   <p>Something big missing? Email <a className="underline decoration-zinc-700 underline-offset-2" href="mailto:nottoskr@proton.me?subject=coinfyi%20missing%20asset">nottoskr@proton.me</a> with the token and we’ll look.</p>
                 </div>
               </section>
