@@ -7,43 +7,52 @@ import { fundersFor } from "./_lib/funders.js";
 
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SOL = "So11111111111111111111111111111111111111112";
+const NATIVE = "11111111111111111111111111111111"; // CoinGecko's address for plain (unwrapped) SOL
+const strip = (a: unknown) => (typeof a === "string" ? a.replace(/^solana_/, "") : "");
 const STABLE = new Set([SOL, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Bad wallet address" });
   try {
+    const errors: Record<string, string> = {};
+    const tryCall = (k: string, p: string) => cgOnchain(p).catch((e: Error) => { errors[k] = e.message.slice(0, 200); return null; });
+    const now = Math.floor(Date.now() / 1000);
     const [pnl, bal, tr, fund] = await Promise.all([
-      cgOnchain(`/wallets/${w}/pnl?networks=solana&per_page=100`).catch(() => null) as Promise<any>,
-      cgOnchain(`/wallets/${w}/balances?networks=solana&per_page=20&value_usd_min=1`).catch(() => null) as Promise<any>,
-      cgOnchain(`/networks/solana/wallets/${w}/trades?per_page=40`).catch(() => null) as Promise<any>,
+      tryCall("pnl", `/wallets/${w}/pnl?networks=solana&per_page=300`) as Promise<any>,
+      tryCall("balances", `/wallets/${w}/balances?networks=solana&per_page=20&value_usd_min=1`) as Promise<any>,
+      tryCall("trades", `/networks/solana/wallets/${w}/trades?from=${now - 7 * 86400}&to=${now}&per_page=40`) as Promise<any>,
       fundersFor([w]).then((m) => m[w] ?? null).catch(() => null),
     ]);
 
     // per-coin results (all time)
     const a = pnl?.data?.attributes ?? {};
-    const stats = ((a.token_stats ?? []) as any[]).filter((t) => !STABLE.has(t.address)).map((t) => {
+    const stats = ((a.token_stats ?? []) as any[]).filter((t) => !STABLE.has(strip(t.address))).map((t) => {
       const realized = num(t.realized_pnl_usd) ?? 0, unrealized = num(t.unrealized_pnl_usd) ?? 0;
-      return { mint: t.address as string, symbol: (t.symbol ?? null) as string | null, realized, unrealized,
+      return { mint: strip(t.address), symbol: (t.symbol ?? null) as string | null, realized, unrealized,
         pnl: realized + unrealized, bought: num(t.total_buy_usd) ?? 0, sold: num(t.total_sell_usd) ?? 0,
         buys: Number(t.total_buy_count) || 0, sells: Number(t.total_sell_count) || 0 };
     });
+    // CoinGecko lists coins best-first, so wins and worst coins are only true when we have every coin
+    const complete = (num(a.total_tokens) ?? 0) <= stats.length + 3;
     const decided = stats.filter((s) => Math.abs(s.pnl) >= 1);
     const wins = decided.filter((s) => s.pnl > 0).length;
     const byPnl = [...stats].sort((x, y) => y.pnl - x.pnl);
     const best = byPnl.filter((s) => s.pnl >= 1).slice(0, 4);
-    const worst = byPnl.filter((s) => s.pnl <= -1).slice(-4).reverse();
+    const worst = complete ? byPnl.filter((s) => s.pnl <= -1).slice(-4).reverse() : [];
 
     // what it holds right now
     const holdings = (((bal?.data?.attributes?.balances ?? bal?.data ?? []) as any[]).map((b) => b.attributes ?? b))
-      .map((b) => ({ mint: b.address as string, symbol: (b.symbol ?? null) as string | null, usd: num(b.value_usd), amount: num(b.balance), liquidity: num(b.total_reserve_in_usd) }))
-      .filter((b) => b.mint && b.usd != null && b.usd >= 1).slice(0, 8);
+      .map((b) => ({ mint: strip(b.address) === NATIVE ? SOL : strip(b.address), symbol: (b.symbol ?? null) as string | null, usd: num(b.value_usd), amount: num(b.balance), liquidity: num(b.total_reserve_in_usd) }))
+      .filter((b) => b.mint && b.usd != null && b.usd >= 1)
+      .reduce((acc: any[], b) => { const o = acc.find((x) => x.mint === b.mint); if (o) { o.usd += b.usd; o.amount = (o.amount ?? 0) + (b.amount ?? 0); } else acc.push(b); return acc; }, [])
+      .sort((x: any, y: any) => y.usd - x.usd).slice(0, 8) as { mint: string; symbol: string | null; usd: number | null; amount: number | null; liquidity: number | null }[];
 
     // last 7 days of trades (CoinGecko's default window)
     const trades = ((tr?.data ?? []) as any[]).map((d) => {
       const x = d.attributes ?? {};
       const buy = x.kind === "buy";
-      const mint = (buy ? x.to_token_address : x.from_token_address) as string;
+      const mint = strip(buy ? x.to_token_address : x.from_token_address);
       return { t: Date.parse(x.block_timestamp), k: buy ? "b" : "s", mint, usd: num(x.volume_in_usd), tx: x.tx_hash as string };
     }).filter((x) => x.mint && !STABLE.has(x.mint) && Number.isFinite(x.t));
     const week = trades.length;
@@ -64,10 +73,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader("Cache-Control", "s-maxage=60, stale-while-revalidate=300");
     return res.status(200).json({
       realized: num(a.total_realized_pnl_usd), unrealized: num(a.total_unrealized_pnl_usd), tokens: num(a.total_tokens),
-      wins, decided: decided.length,
+      wins: complete ? wins : null, decided: complete ? decided.length : null,
       funded: fund ? { by: fund.funder, name: fund.name, kind: fund.kind, at: fund.at } : null,
       holdings: holdings.map(dress), holdingUsd: holdings.reduce((s, h) => s + (h.usd ?? 0), 0),
-      best: best.map(dress), worst: worst.map(dress), recent: recent.map(dress), tradesWeek: week, tradesWeekMore: week >= 40,
+      best: best.map(dress), worst: worst.map(dress), recent: recent.map(dress), tradesWeek: week, tradesWeekMore: week >= 40, tradesRaw: (tr?.data ?? []).length,
+      errors: Object.keys(errors).length ? errors : undefined,
     });
   } catch (e) {
     return res.status(502).json({ error: (e as Error).message });
