@@ -3,6 +3,7 @@ import CoinFlip from "./CoinFlip";
 import { useEffect, useState } from "react";
 import { getJson } from "./util";
 import { KOLS } from "./kols";
+import { ev } from "./track";
 import { fmtTokens } from "./tokens";
 import { nameOf } from "./names";
 import { toggleWatch, useWatched } from "./watchlist";
@@ -37,7 +38,7 @@ export function ShareButton({ kind, addr, title }: { kind: "c" | "w"; addr: stri
   const [note, setNote] = useState("");
   return (
     <button
-      onClick={async () => { const r = await shareLink(kind, addr, title); if (r === "copied") { setNote("Link copied"); setTimeout(() => setNote(""), 2000); } }}
+      onClick={async () => { ev("Share tapped", { what: kind === "c" ? "coin" : "wallet" }); const r = await shareLink(kind, addr, title); if (r === "copied") { setNote("Link copied"); setTimeout(() => setNote(""), 2000); } }}
       className="shrink-0 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-zinc-100 ring-1 ring-inset ring-white/15 active:scale-95">
       {note || "Share ↗"}
     </button>
@@ -46,6 +47,7 @@ export function ShareButton({ kind, addr, title }: { kind: "c" | "w"; addr: stri
 
 export const openWallet = (w: string, label?: string | null) => {
   if (label) nameHint.set(w, label);
+  ev("Profile opened", { who: KOLS[w]?.name ?? "wallet" }); // a tracked KOL's public name, never an address
   window.dispatchEvent(new CustomEvent("coinfyi:wallet", { detail: w }));
 };
 
@@ -352,6 +354,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
   const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
   const [d, setD] = useState<SideResult | null>(null);
   const run = () => {
+    ev("Side wallet check run", { kol: !!KOLS[w] });
     setState("running");
     fetch(`/api/side-wallets?w=${w}`).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); setD(j); setState("done"); }).catch(() => setState("failed"));
   };
