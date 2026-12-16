@@ -348,7 +348,7 @@ export default function WalletRecord() {
 
 // "Side wallet check": wallets that keep buying in the same block as this one (or the block before), then
 // sell first. Runs only when tapped (it costs Helius credits); results are cached 6 hours on the server.
-type Suspect = { w: string; together: number; before: number; sameBlock: number; soldFirst: number; compared: number; fundedByMain: boolean; sameFunder: boolean; strength: "strong" | "medium" | "weak" };
+type Suspect = { w: string; together: number; before: number; sameBlock: number; soldFirst: number; compared: number; fundedByMain: boolean; sameFunder: boolean; strength: "strong" | "medium" | "copy" | "weak" };
 type SideResult = { coinsChecked: number; coinsBought: number; suspects: Suspect[]; at: number };
 function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }) {
   const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
@@ -358,8 +358,9 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
     setState("running");
     fetch(`/api/side-wallets?w=${w}`).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); setD(j); setState("done"); }).catch(() => setState("failed"));
   };
-  const shown = d?.suspects.filter((s) => s.strength !== "weak") ?? [];
-  const weak = (d?.suspects.length ?? 0) - shown.length;
+  const shown = d?.suspects.filter((s) => s.strength === "strong" || s.strength === "medium") ?? [];
+  const copiers = d?.suspects.filter((s) => s.strength === "copy") ?? [];
+  const weak = d?.suspects.filter((s) => s.strength === "weak").length ?? 0;
   return (
     <div className="mt-5 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-white/[0.08]">
       <div className="flex items-center justify-between gap-3">
@@ -381,7 +382,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
           <p className={`text-sm font-semibold ${shown.some((s) => s.strength === "strong") ? "text-red-200" : shown.length ? "text-amber-200" : "text-emerald-200"}`}>
             {shown.length
               ? `${shown.length} possible side wallet${shown.length === 1 ? "" : "s"} across its last ${d.coinsChecked} coins.`
-              : `No repeat same-block buyers across its last ${d.coinsChecked} coins.`}
+              : `No side wallets found across its last ${d.coinsChecked} coins.`}
           </p>
           {shown.map((s) => {
             const why = [
@@ -401,6 +402,20 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
               </button>
             );
           })}
+          {copiers.length > 0 && (
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <p className="text-[13px] font-semibold text-zinc-200">{copiers.length} fast copy bot{copiers.length === 1 ? "" : "s"}</p>
+              <p className="mt-0.5 text-[12px] text-zinc-400">These buy in the same block as this wallet almost every time but always sell after it. That's how instant copy-trading looks, not a side wallet.</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {copiers.map((s) => (
+                  <button key={s.w} onClick={() => onWallet(s.w)}
+                    className="rounded-full bg-white/[0.05] px-2.5 py-1 font-mono text-[12px] text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">
+                    {s.w.slice(0, 4)}…{s.w.slice(-4)} · {s.together} coins ›
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {weak > 0 && <p className="text-[11px] text-zinc-500">{weak} more wallet{weak === 1 ? "" : "s"} matched on just 2 coins with nothing else linking them. Left out, too weak to mean much.</p>}
           <p className="text-[11px] text-zinc-500">Bots that copy this wallet buy a block later and aren't counted. A match is a lead, not proof. From Helius, checked {new Date(d.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
         </div>

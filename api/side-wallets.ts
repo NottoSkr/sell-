@@ -130,15 +130,21 @@ async function check(w: string) {
     const f = funders[x];
     const fundedByMain = f?.funder === w;
     const sameFunder = !!myFunder && f?.funder === myFunder;
-    const strength = fundedByMain || sameFunder || (c.mints.size >= 3 && soldFirst >= 2) ? "strong" : c.mints.size >= 3 || soldFirst >= 1 ? "medium" : "weak";
+    // strong: money link, or rides along on 3+ coins AND exits before the main wallet on at least half
+    // medium: rides along on 3+ coins and either exits first at least once or buys a block BEFORE the main wallet
+    // copy: same block every time but never exits first = a fast copy-trade bot, not a side wallet
+    const together = c.mints.size;
+    const strength = fundedByMain || sameFunder || (together >= 3 && compared > 0 && soldFirst * 2 >= compared) ? "strong"
+      : together >= 3 && (soldFirst >= 1 || c.before >= 1) ? "medium"
+      : together >= 3 && soldFirst === 0 && c.before === 0 ? "copy" : "weak";
     return { w: x, together: c.mints.size, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, sameFunder, strength };
   }));
 
   // how many of the scanned transactions this wallet actually signed (the rest is spam/airdrops sent to it)
   const signed = mine.filter((tx) => payer(tx) === w).length;
   return {
-    v: 2, w, at: Date.now(), signed, oldest: mine.length ? when(mine[mine.length - 1]) : null, coinsChecked: checked, coinsBought: buys.size, txScanned: mine.length,
-    suspects: suspects.sort((a, b) => ["strong", "medium", "weak"].indexOf(a.strength) - ["strong", "medium", "weak"].indexOf(b.strength) || b.together - a.together),
+    v: 3, w, at: Date.now(), signed, oldest: mine.length ? when(mine[mine.length - 1]) : null, coinsChecked: checked, coinsBought: buys.size, txScanned: mine.length,
+    suspects: suspects.sort((a, b) => ["strong", "medium", "copy", "weak"].indexOf(a.strength) - ["strong", "medium", "copy", "weak"].indexOf(b.strength) || b.together - a.together),
   };
 }
 
@@ -147,7 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 2) out = null; // older results (200-transaction scan) are redone
+    if (out?.v !== 3) out = null; // older results (200-transaction scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
