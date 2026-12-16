@@ -289,6 +289,7 @@ export default function WalletRecord() {
         {!data && !err && <CoinFlip label="Reading this wallet’s trades…" />}
 
         {data && <AllTime w={w} onOpen={(m) => { setW(""); openCoin(m); }} />}
+        {data && <SideCheck key={w} w={w} onWallet={(x) => setW(x)} />}
 
         {data && !r && <p className="mt-5 text-xs text-zinc-500">{watched.some((x) => x.w === w)
           ? "coinfyi’s own trade-by-trade record for this wallet fills in as it buys and sells (checked every 15 minutes)."
@@ -339,6 +340,68 @@ export default function WalletRecord() {
           All Solana coins, holdings and latest trades come from CoinGecko. coinfyi’s own record is from trades coinfyi has seen{r?.firstSeen ? ` since ${new Date(r.firstSeen).toLocaleDateString()}` : ""}, main pool only. Not financial advice.
         </p>
       </div>
+    </div>
+  );
+}
+
+// "Side wallet check": wallets that keep buying in the same block as this one (or the block before), then
+// sell first. Runs only when tapped (it costs Helius credits); results are cached 6 hours on the server.
+type Suspect = { w: string; together: number; before: number; sameBlock: number; soldFirst: number; compared: number; fundedByMain: boolean; sameFunder: boolean; strength: "strong" | "medium" | "weak" };
+type SideResult = { coinsChecked: number; coinsBought: number; suspects: Suspect[]; at: number };
+function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }) {
+  const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
+  const [d, setD] = useState<SideResult | null>(null);
+  const run = () => {
+    setState("running");
+    fetch(`/api/side-wallets?w=${w}`).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); setD(j); setState("done"); }).catch(() => setState("failed"));
+  };
+  const shown = d?.suspects.filter((s) => s.strength !== "weak") ?? [];
+  const weak = (d?.suspects.length ?? 0) - shown.length;
+  return (
+    <div className="mt-5 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-white/[0.08]">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-semibold text-zinc-100">Side wallet check</div>
+          <div className="text-[13px] text-zinc-400">Wallets that buy in the same block as this one, then sell first.</div>
+        </div>
+        {state !== "done" && (
+          <button onClick={run} disabled={state === "running"}
+            className="shrink-0 rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-60">
+            {state === "running" ? "Checking…" : state === "failed" ? "Try again" : "Run check"}
+          </button>
+        )}
+      </div>
+      {state === "running" && <p className="mt-3 text-xs text-zinc-400">Reading its last 200 transactions and every block it bought in. About 20 seconds.</p>}
+      {state === "failed" && <p className="mt-3 text-xs text-red-300">Couldn't finish the check. Try again in a minute.</p>}
+      {d && (
+        <div className="mt-3 space-y-2">
+          <p className={`text-sm font-semibold ${shown.some((s) => s.strength === "strong") ? "text-red-200" : shown.length ? "text-amber-200" : "text-emerald-200"}`}>
+            {shown.length
+              ? `${shown.length} possible side wallet${shown.length === 1 ? "" : "s"} across its last ${d.coinsChecked} coins.`
+              : `No repeat same-block buyers across its last ${d.coinsChecked} coins.`}
+          </p>
+          {shown.map((s) => {
+            const why = [
+              `bought in the same block on ${s.together} coins${s.before ? ` (${s.before}× a block earlier)` : ""}`,
+              s.compared ? `sold first on ${s.soldFirst} of ${s.compared}` : null,
+              s.fundedByMain ? "funded by this wallet" : s.sameFunder ? "same funder as this wallet" : null,
+            ].filter(Boolean).join(" · ");
+            return (
+              <button key={s.w} onClick={() => onWallet(s.w)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${s.strength === "strong" ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${s.strength === "strong" ? "bg-red-400" : "bg-amber-400"}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono text-[13px] text-zinc-100">{s.w.slice(0, 4)}…{s.w.slice(-4)}</span>
+                  <span className="block text-[12px] leading-snug text-zinc-300">{why}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
+              </button>
+            );
+          })}
+          {weak > 0 && <p className="text-[11px] text-zinc-500">{weak} more wallet{weak === 1 ? "" : "s"} matched on just 2 coins with nothing else linking them. Left out, too weak to mean much.</p>}
+          <p className="text-[11px] text-zinc-500">Bots that copy this wallet buy a block later and aren't counted. A match is a lead, not proof. From Helius, checked {new Date(d.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+        </div>
+      )}
     </div>
   );
 }

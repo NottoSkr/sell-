@@ -96,6 +96,8 @@ export function setup() {
       last_at timestamptz,
       PRIMARY KEY (wallet, mint)
     )`);
+    // side wallet check results, cached so a busy wallet page doesn't re-run ~20 Helius calls
+    await sql.query(`CREATE TABLE IF NOT EXISTS side_checks (wallet text PRIMARY KEY, result jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
     // every coin that got a warning, kept 7 days: the daily digest reads the last 24 hours of it
     await sql.query(`CREATE TABLE IF NOT EXISTS flag_log (
       mint text PRIMARY KEY, symbol text, flags jsonb, mcap double precision, change24 double precision,
@@ -355,4 +357,16 @@ export async function loadFlagged(): Promise<{ mint: string; symbol: string | nu
   await sql.query(`DELETE FROM flagged_now WHERE at < now() - interval '6 hours'`).catch(() => {});
   const r: any[] = await sql.query(`SELECT mint, symbol, image, facts, at FROM flagged_now WHERE at > now() - interval '1 hour' ORDER BY at DESC LIMIT 30`).catch(() => []);
   return r.map((x) => ({ mint: x.mint, symbol: x.symbol, image: x.image, facts: x.facts, at: new Date(x.at).getTime() }));
+}
+
+export async function savedSideCheck(wallet: string, maxAgeH: number): Promise<unknown | null> {
+  if (!sql) return null;
+  await setup();
+  const r: any[] = await sql.query(`SELECT result FROM side_checks WHERE wallet = $1 AND at > now() - ($2 || ' hours')::interval`, [wallet, String(maxAgeH)]).catch(() => []);
+  return r[0]?.result ?? null;
+}
+export async function saveSideCheck(wallet: string, result: unknown) {
+  if (!sql) return;
+  await setup();
+  await sql.query(`INSERT INTO side_checks (wallet, result, at) VALUES ($1, $2, now()) ON CONFLICT (wallet) DO UPDATE SET result = $2, at = now()`, [wallet, JSON.stringify(result)]).catch(() => {});
 }
