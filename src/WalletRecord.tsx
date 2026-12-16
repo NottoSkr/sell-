@@ -371,7 +371,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
           </button>
         )}
       </div>
-      {state === "running" && <p className="mt-3 text-xs text-zinc-400">Reading its last 200 transactions and every block it bought in. About 20 seconds.</p>}
+      {state === "running" && <p className="mt-3 text-xs text-zinc-400">Reading its last 1,000 transactions and every block it bought in. About 20 seconds.</p>}
       {state === "failed" && <p className="mt-3 text-xs text-red-300">Couldn't finish the check. Try again in a minute.</p>}
       {d && (
         <div className="mt-3 space-y-2">

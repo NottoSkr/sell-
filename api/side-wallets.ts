@@ -2,7 +2,7 @@
 // a KOL's public wallet buys, other wallets the KOL controls buy in the SAME block or the block before,
 // the KOL posts the callout, and the side wallets sell into the pump before the public wallet does.
 //
-// 1. The wallet's last 200 transactions (Helius): every coin it bought, with the block (slot) of the buy.
+// 1. The wallet's last 1000 transactions (Helius): every coin it bought, with the block (slot) of the buy.
 // 2. For its 12 most recent coins: every transaction on that coin in the buy's block and the block before.
 //    A wallet counts as a co-buyer only if it signed and paid for its own buy (so pools and programs don't count),
 //    and not if it also sold in those same blocks (that's a sandwich bot, not a side wallet).
@@ -64,7 +64,7 @@ function deltas(tx: any): Map<string, Map<string, number>> {
 
 type Buy = { mint: string; slot: number; at: number };
 async function check(w: string) {
-  const mine = await history(w, { sortOrder: "desc", limit: 200 });
+  const mine = await history(w, { sortOrder: "desc", limit: 1000 });
   const buys = new Map<string, Buy>();           // mint -> its most recent buy in this window
   const sells = new Map<string, number[]>();     // mint -> times this wallet sold it
   for (const tx of mine) {
@@ -134,8 +134,10 @@ async function check(w: string) {
     return { w: x, together: c.mints.size, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, sameFunder, strength };
   }));
 
+  // how many of the scanned transactions this wallet actually signed (the rest is spam/airdrops sent to it)
+  const signed = mine.filter((tx) => payer(tx) === w).length;
   return {
-    w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, txScanned: mine.length,
+    v: 2, w, at: Date.now(), signed, oldest: mine.length ? when(mine[mine.length - 1]) : null, coinsChecked: checked, coinsBought: buys.size, txScanned: mine.length,
     suspects: suspects.sort((a, b) => ["strong", "medium", "weak"].indexOf(a.strength) - ["strong", "medium", "weak"].indexOf(b.strength) || b.together - a.together),
   };
 }
@@ -144,7 +146,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const w = String(req.query.w ?? "");
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
-    let out = await savedSideCheck(w, 6);
+    let out: any = await savedSideCheck(w, 6);
+    if (out?.v !== 2) out = null; // older results (200-transaction scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
