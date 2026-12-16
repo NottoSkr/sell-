@@ -10,6 +10,7 @@ import { useWatched } from "./watchlist";
 import { openWallet } from "./WalletRecord";
 import WalletRecord from "./WalletRecord";
 import { EXAMPLES, getJson, isAddress } from "./util";
+import { ev } from "./track";
 
 type Bag = {
   mint: string; name: string; symbol: string; image: string | null;
@@ -235,8 +236,8 @@ function BagCard({ b }: { b: Bag }) {
             </>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => openSwap(b.mint, "sell")} className="rounded-xl bg-red-400/90 py-3 font-semibold text-zinc-950 active:bg-red-300">Sell {b.symbol}</button>
-            <button onClick={() => openSwap(b.mint, "buy")} className="rounded-xl bg-emerald-400 py-3 font-semibold text-zinc-950 active:bg-emerald-300">Buy more</button>
+            <button onClick={() => openSwap(b.mint, "sell", b.symbol)} className="rounded-xl bg-red-400/90 py-3 font-semibold text-zinc-950 active:bg-red-300">Sell {b.symbol}</button>
+            <button onClick={() => openSwap(b.mint, "buy", b.symbol)} className="rounded-xl bg-emerald-400 py-3 font-semibold text-zinc-950 active:bg-emerald-300">Buy more</button>
           </div>
           {SWAP_FEE_NOTE && <p className="-mt-1 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
           <button onClick={() => setFlow(!flow)}
@@ -337,11 +338,13 @@ export default function App() {
     setLooking(true); setTokenErr("");
     try {
       const r = await fetch(`/api/about?mint=${encodeURIComponent(m)}`);
-      if (r.status === 404) { setToken(""); openWallet(m); return; }
+      if (r.status === 404) { ev("Coin searched", { kind: "wallet" }); setToken(""); openWallet(m); return; }
     } catch { /* fall through and try it as a coin */ } finally { setLooking(false); }
+    ev("Coin searched", { kind: "coin" });
     watchToken(m);
   }
   function remember(m: FlowMeta) {
+    ev("Coin page opened", { coin: m.symbol });
     setRecent((old) => {
       const next = [{ mint: m.mint, symbol: m.symbol, image: m.image }, ...old.filter((r) => r.mint !== m.mint)].slice(0, 6);
       store.set("recent", JSON.stringify(next));

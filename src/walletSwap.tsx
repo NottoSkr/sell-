@@ -2,7 +2,8 @@
 // Mobile Wallet Adapter on Android but never open the wallet app, so we connect the wallet ourselves
 // (Solana wallet adapter, which includes Mobile Wallet Adapter on Android) and hand it to Jupiter
 // ("wallet passthrough"). Loaded only when someone taps Buy or Sell, so it adds nothing to page load.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ev } from "./track";
 import { createRoot } from "react-dom/client";
 import { ConnectionProvider, WalletProvider, useWallet, type WalletContextState } from "@solana/wallet-adapter-react";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
@@ -34,6 +35,12 @@ function Bridge({ ready }: { ready: () => void }) {
     jup()?.syncProps?.({ passthroughWalletContextState: w });
     if (w.connected) setOpen(false);
   }, [w.connected, w.publicKey, w.wallet, w.connecting]);
+  // "Wallet connected": the wallet app's name only, never the address; once per connection
+  const was = useRef(false);
+  useEffect(() => {
+    if (w.connected && !was.current) ev("Wallet connected", { wallet: w.wallet?.adapter.name ?? "unknown" });
+    was.current = w.connected;
+  }, [w.connected]);
 
   const list = useMemo(() => w.wallets
     .filter((x) => x.readyState === WalletReadyState.Installed || x.readyState === WalletReadyState.Loadable)
@@ -111,7 +118,7 @@ function start() {
   return started;
 }
 
-export async function swapWithWallet(formProps: Record<string, unknown>) {
+export async function swapWithWallet(formProps: Record<string, unknown>, onSuccess?: () => void) {
   await start();
   jup()?.init({
     displayMode: "modal",
@@ -119,5 +126,6 @@ export async function swapWithWallet(formProps: Record<string, unknown>) {
     enableWalletPassthrough: true,
     passthroughWalletContextState: latest ?? undefined,
     onRequestConnectWallet: () => showPicker(true),
+    onSuccess,
   });
 }

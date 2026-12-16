@@ -405,8 +405,8 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={() => openSwap(mint, "buy")} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
-        <button onClick={() => openSwap(mint, "sell")} className="rounded-xl bg-white/[0.06] py-2.5 font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">Sell {meta.symbol}</button>
+        <button onClick={() => openSwap(mint, "buy", meta.symbol)} className="rounded-xl bg-emerald-400 py-2.5 font-semibold text-zinc-950 active:bg-emerald-300">Buy {meta.symbol}</button>
+        <button onClick={() => openSwap(mint, "sell", meta.symbol)} className="rounded-xl bg-white/[0.06] py-2.5 font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">Sell {meta.symbol}</button>
       </div>
       {SWAP_FEE_NOTE && <p className="-mt-2 text-center text-[10px] text-zinc-500">{SWAP_FEE_NOTE}</p>}
 
