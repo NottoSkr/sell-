@@ -34,7 +34,7 @@ const BIG = 1000; // highlight trades at or above this many dollars
 const usd = (n: number) => {
   const a = Math.abs(n), s = n < 0 && a >= 0.5 ? "−" : "";
   if (a > 0 && a < 1) return "<$1";
-  return a >= 1e6 ? `${s}$${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(1)}K` : `${s}$${a.toFixed(0)}`;
+  return a >= 1e9 ? `${s}$${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${s}$${(a / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2)}M` : a >= 1e3 ? `${s}$${(a / 1e3).toFixed(a >= 1e5 ? 0 : 1)}K` : `${s}$${a.toFixed(0)}`;
 };
 // 1,234 → 1.2K so wallet counts fit in the boxes
 const count = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
@@ -240,6 +240,14 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
   const priceNow = meta?.price ?? trades.find((x) => x.p)?.p ?? null;
   // market cap from the same live price (CoinGecko's MC updates on its own schedule and drifts from the price)
   const mcNow = priceNow != null && meta?.supply ? priceNow * meta.supply : meta?.mcap ?? null;
+  // market cap = price x every token. If that's 100x+ the money that actually went in since launch, most of it is paper.
+  const paperCap = useMemo(() => {
+    const t = stats.find((x) => x.k === "total");
+    if (!t || mcNow == null || mcNow < 5e6) return [];
+    const inflow = Math.max(t.net, 0);
+    if (mcNow < 100 * Math.max(inflow, 1)) return [];
+    return [`Market cap ${big(mcNow)}, but only ${big(inflow)} net has gone in since launch. Market cap counts every token at today's price; most of them have never been sold, so it can't be cashed out.`];
+  }, [stats, mcNow]);
   const traders = useMemo(() => topTraders(wallets, priceNow), [wallets, priceNow]);
   const winners = traders.filter((x) => x.pnl > 0).slice(0, 5);
   const losers = [...traders].reverse().filter((x) => x.pnl < 0).slice(0, 3);
@@ -359,7 +367,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
             : <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[9px] font-bold text-zinc-400">{meta.symbol.slice(0, 3)}</span>}
           <span className="min-w-0 truncate font-display font-bold">{meta.symbol}</span>
           {priceNow != null && <span className="num ml-auto shrink-0 font-semibold">{fmtPrice(priceNow)}</span>}
-          {mcNow != null && <span className="num shrink-0 text-xs text-zinc-400">MC {mcNow >= 1e6 ? `$${(mcNow / 1e6).toFixed(2)}M` : `$${(mcNow / 1e3).toFixed(1)}K`}</span>}
+          {mcNow != null && <span className="num shrink-0 text-xs text-zinc-400">MC {big(mcNow)}</span>}
           {meta.change24 != null && <span className={`num shrink-0 text-xs font-semibold ${meta.change24 >= 0 ? "text-emerald-400" : "text-red-400"}`}>{meta.change24 >= 0 ? "+" : ""}{meta.change24.toFixed(1)}%</span>}
         </button>
       </div>
@@ -391,7 +399,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
         <CoinStats mcap={mcNow} vol={meta.vol24 ?? null} launched={meta.launched ?? null} />
       </div>
 
-      <SafetyCheck about={about} offSite={offSite} onAbout={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
+      <SafetyCheck about={about} offSite={offSite} extra={paperCap} onAbout={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} />
       {about?.description && (
         <button onClick={() => { setView("about"); tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
           className="-mt-1 block w-full text-left text-[13px] leading-snug text-zinc-400">
@@ -492,11 +500,11 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
               return (
                 <div key={s.k} className="rounded-xl bg-white/[0.03] px-1.5 py-2.5 text-center ring-1 ring-inset ring-white/[0.06]">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{s.k === "total" ? "Total" : s.k}</div>
-                  <div className={`num mt-0.5 font-display text-[15px] font-bold ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
+                  <div className={`num mt-0.5 font-display text-[14px] font-bold tracking-tight ${s.net >= 0 ? "text-emerald-300" : "text-red-300"}`}>{usd(s.net)}</div>
                   <div className="mx-1 mt-1.5 flex h-1 overflow-hidden rounded-full bg-red-400/70">
                     <div className="bg-emerald-400" style={{ width: `${s.buy + s.sell ? (s.buy / (s.buy + s.sell)) * 100 : 50}%` }} />
                   </div>
-                  <div className="num mt-1 whitespace-nowrap text-[10px] text-zinc-500"><span className="text-emerald-400/80">{count(s.buyers)}</span> in · <span className="text-red-400/80">{count(s.sellers)}</span> out</div>
+                  <div className="num mt-1 text-[10px] leading-tight text-zinc-500"><div><span className="text-emerald-400/80">{count(s.buyers)}</span> in</div><div><span className="text-red-400/80">{count(s.sellers)}</span> out</div></div>
                   {s.change != null && <div className={`num whitespace-nowrap text-[10px] font-medium ${s.change >= 0 ? "text-emerald-400" : "text-red-400"}`}>{s.change >= 0 ? "+" : ""}{(s.change * 100).toFixed(1)}%</div>}
                   {s.k === "total" && <div className="whitespace-nowrap text-[9px] text-zinc-500">since launch</div>}
                 </div>
@@ -805,7 +813,7 @@ function CoinStats({ mcap, vol, launched }: { mcap: number | null; vol: number |
 }
 
 // every token-level warning in one button; opens grouped as Danger / Heads-up / Good
-function SafetyCheck({ about, offSite, onAbout }: { about: ReturnType<typeof useAbout>["d"]; offSite: boolean; onAbout: () => void }) {
+function SafetyCheck({ about, offSite, onAbout, extra = [] }: { about: ReturnType<typeof useAbout>["d"]; offSite: boolean; onAbout: () => void; extra?: string[] }) {
   type Item = { text: string; tap?: () => void; title?: string };
   const danger: Item[] = [], heads: Item[] = [], good: Item[] = [], info: Item[] = [];
   const pw = about?.pairedWith;
@@ -814,6 +822,7 @@ function SafetyCheck({ about, offSite, onAbout }: { about: ReturnType<typeof use
   if (about?.startsFrozen) danger.push({ text: "New wallets start frozen" });
   if (about?.nonTransferable) danger.push({ text: "Token can't be transferred" });
   if (about?.taxPct != null) heads.push({ text: `${about.taxPct % 1 ? about.taxPct.toFixed(2) : about.taxPct}% tax on every buy, sell and transfer`, title: "A Token-2022 transfer fee" });
+  for (const t of extra) heads.push({ text: t });
   if (offSite) heads.push({ text: `Made off pump.fun's site · address doesn't end in "pump"` });
   if (about?.pump?.holderRewards) good.push({ text: `Holder rewards · paid in ${pw?.symbol === "SOL" || !pw ? "SOL" : `$${pw.symbol}`}`, tap: tapPair, title: "Trading fees are paid out to holders several times an hour" });
   else if (about?.rewardsClaim) good.push({ text: "Says it pays holders · see About", tap: onAbout });
