@@ -10,12 +10,15 @@ import { KOLS } from "../src/kols.js";
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SITE = "https://www.coinfyi.xyz";
 let fonts: { sg: ArrayBuffer; inter: ArrayBuffer } | null = null;
+let logo = "";
 async function loadFonts() {
   if (fonts) return fonts;
-  const [sg, inter] = await Promise.all([
+  const [sg, inter, lg] = await Promise.all([
     fetch(`${SITE}/fonts/space-grotesk-700.ttf`).then((r) => r.arrayBuffer()),
     fetch(`${SITE}/fonts/inter-500.ttf`).then((r) => r.arrayBuffer()),
+    fetch(`${SITE}/logo-96.png`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
   ]);
+  if (lg) logo = `data:image/png;base64,${Buffer.from(lg).toString("base64")}`;
   return (fonts = { sg, inter });
 }
 
@@ -51,7 +54,9 @@ function frame(body: El): El {
    h("div", { width: 1072, height: 518, margin: "56px 64px", flexDirection: "column", justifyContent: "space-between" },
     body,
     h("div", { alignItems: "center", justifyContent: "space-between" },
-      h("div", { fontFamily: "SG", fontSize: 44 }, h("span", {}, "coin"), h("span", { color: "#34d399" }, "fyi")),
+      h("div", { alignItems: "center", gap: 14 },
+        ...(logo ? [h("img", { src: logo, width: 56, height: 56 })] : []),
+        h("div", { fontFamily: "SG", fontSize: 44 }, h("span", {}, "coin"), h("span", { color: "#34d399" }, "fyi"))),
       h("div", { fontSize: 26, color: "#a1a1aa" }, "See who's really moving a coin · coinfyi.xyz"))));
 }
 
