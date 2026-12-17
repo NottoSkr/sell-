@@ -369,7 +369,7 @@ export default function App() {
     <div className="min-h-screen pb-20">
       <header ref={hdrRef} className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#0b0d10]/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-xl items-center justify-between px-4 py-3">
-          <button onClick={goHome} aria-label="coinfyi home" className="font-display text-2xl font-bold tracking-tight">coin<span className="text-emerald-400">fyi</span></button>
+          <button onClick={goHome} aria-label="coinfyi home" className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight"><img src="/favicon-48.png" alt="" className="h-8 w-8" />coin<span className="-ml-2 text-emerald-400">fyi</span></button>
           {tab === "bags" || watch ? (
             <button onClick={goHome} className="rounded-full bg-white/[0.06] px-4 py-1.5 text-sm font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">‹ Home</button>
           ) : null}
