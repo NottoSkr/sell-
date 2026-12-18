@@ -87,7 +87,7 @@ export async function isHub(addr: string): Promise<boolean> {
       const span = (sigs[0]?.blockTime ?? 0) - (sigs[sigs.length - 1]?.blockTime ?? 0);
       hub = span < 3 * 86400;
     }
-  } catch { hub = false; }
+  } catch { hubs.delete(addr); return true; } // couldn't check: treat as a hub so it never counts as a link
   hubs.set(addr, hub);
   return hub;
 }
