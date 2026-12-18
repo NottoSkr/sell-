@@ -875,6 +875,7 @@ function SafetyCheck({ about, offSite, onAbout, extra = [] }: { about: ReturnTyp
 // a group taking a big share at launch is a bundle shown by money, not timing. Exchanges never count as a link.
 type BHop = { addr: string; at: number | null; name: string | null; hub: boolean };
 type BundleData = {
+  handedOut?: { to: string; name: string | null; from: string; pct: number; at: number; afterLaunchSec: number; soldPct: number | null; soldSol: number | null; firstSold: number | null }[];
   createdAt: number; dev: string; window: number; buyersAtLaunch: number; launchPct: number;
   buyers: { w: string; pct: number; block: number; why: string | null; group: number; trail: BHop[] }[];
   groups: { wallets: string[]; withDev: boolean; pct: number; sources: string[]; direct?: boolean; cashOut?: { addr: string; deposit: boolean }[] }[];
@@ -944,6 +945,31 @@ function BundleCheck({ mint }: { mint: string }) {
               )}
             </div>
           ))}
+          {(d.handedOut?.length ?? 0) > 0 && (
+            <div className="rounded-lg bg-red-400/[0.07] p-2.5 ring-1 ring-inset ring-red-400/25">
+              <p className="text-[13px] font-semibold text-red-200">Dev handed out supply</p>
+              <p className="text-[12px] text-zinc-400">Tokens the creator's side gave away for free instead of selling.</p>
+              <div className="mt-1.5 space-y-1.5">
+                {d.handedOut!.map((g) => {
+                  const who = KOLS[g.to]?.name ?? g.name;
+                  const t = g.afterLaunchSec < 3600 ? `${g.afterLaunchSec < 120 ? g.afterLaunchSec + " seconds" : Math.round(g.afterLaunchSec / 60) + " min"} after launch`
+                    : new Date(g.at).toLocaleDateString([], { month: "short", day: "numeric" });
+                  return (
+                    <button key={g.to} onClick={() => openWallet(g.to, who ?? null)}
+                      className="flex w-full items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 text-left ring-1 ring-inset ring-white/10 active:bg-white/10">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] text-zinc-100">{who ? <b>{who}</b> : <span className="font-mono">{sh(g.to)}</span>} got <b>{p(g.pct)}</b> · {t}</span>
+                        {g.soldPct != null && g.soldPct >= 0.1 && g.firstSold
+                          ? <span className="block text-[12px] text-red-200">Later sold {p(g.soldPct)} of supply for {Math.round(g.soldSol ?? 0).toLocaleString()} SOL, starting {new Date(g.firstSold).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                          : <span className="block text-[12px] text-zinc-400">No sales found</span>}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {d.buyers.filter((b) => b.group < 0 || !big.some((g) => g.wallets.includes(b.w))).length > 0 && (
             <p className="text-[12px] text-zinc-400">
               Not linked: {d.buyers.filter((b) => b.group < 0 || !big.some((g) => g.wallets.includes(b.w))).map((b) => `${sh(b.w)} (${p(b.pct)})`).join(", ")}

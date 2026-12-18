@@ -165,7 +165,8 @@ async function check(mint: string, extra: string[]) {
     .filter((x) => !givers.includes(x.to));
   const byTo = new Map<string, { amount: number; at: number; from: string }>();
   for (const x of gifts) { const t = byTo.get(x.to) ?? { amount: 0, at: x.at, from: x.from }; t.amount += x.amount; t.at = Math.min(t.at, x.at); byTo.set(x.to, t); }
-  const topGifts = [...byTo.entries()].sort((a, b) => b[1].amount - a[1].amount).slice(0, 8);
+  // tiny amounts (dust, test sends) aren't worth listing: 0.05% of supply and up
+  const topGifts = [...byTo.entries()].filter(([, g]) => pct(g.amount) >= 0.05).sort((a, b) => b[1].amount - a[1].amount).slice(0, 8);
   const [after, labels] = await Promise.all([
     Promise.all(topGifts.slice(0, 5).map(([to]) => salesOf(to, mint).catch(() => null))),
     namesFor(topGifts.map(([to]) => to)).catch(() => ({ names: {} as Record<string, string> })),
@@ -175,7 +176,7 @@ async function check(mint: string, extra: string[]) {
     soldPct: after[i] ? pct(after[i]!.sold) : null, soldSol: after[i]?.sol ?? null, firstSold: after[i]?.first ?? null,
   }));
   return {
-    v: 5, mint, at: Date.now(), handedOut, createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
+    v: 6, mint, at: Date.now(), handedOut, createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
     buyersAtLaunch: bought.size,
     launchPct: [...bought.values()].reduce((s, b) => s + pct(b.got), 0),
     buyers: buyers.map(([w, b]) => ({ w, pct: pct(b.got), block: b.slot - slot, why: why.get(w) ?? null, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
@@ -193,7 +194,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `${mint}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 5) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
+    if (out?.v !== 6) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
     if (!out) {
       out = await check(mint, extra);
       if (!out) return res.status(404).json({ error: "Couldn't find that coin's launch." });
