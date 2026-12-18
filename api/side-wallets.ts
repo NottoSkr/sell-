@@ -22,16 +22,21 @@ const BASE = new Set([
   "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB",
 ]);
 
+// retries when Helius says "too many requests" (deep scans make many calls), waiting a bit longer each time
 async function rpc(method: string, params: unknown) {
   const key = process.env.HELIUS_API_KEY;
   if (!key) throw new Error("HELIUS_API_KEY is not set");
-  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(15000),
-  });
-  const j: any = await r.json();
-  if (j.error) throw new Error(j.error.message ?? "RPC error");
-  return j.result;
+  for (let tryNo = 0; ; tryNo++) {
+    const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(15000),
+    });
+    const j: any = r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
+    const busy = r.status === 429 || j.error?.code === 429 || j.error?.code === -32429;
+    if (busy && tryNo < 4) { await new Promise((ok) => setTimeout(ok, 600 * 2 ** tryNo + Math.random() * 300)); continue; }
+    if (j.error) throw new Error(j.error.message ?? "RPC error");
+    return j.result;
+  }
 }
 const history = async (addr: string, opts: Record<string, unknown>) => {
   const r = await rpc("getTransactionsForAddress", [addr, { transactionDetails: "full", encoding: "jsonParsed",
@@ -105,8 +110,8 @@ async function findBuys(w: string) {
   // coins sold, newest sale first, whose buy wasn't in what we read: find the buy directly
   const lastSale = (m: string) => Math.max(...(sells.get(m) ?? [0]));
   const missing = [...sells.keys()].filter((m) => !buys.has(m)).sort((x, y) => lastSale(y) - lastSale(x)).slice(0, 24);
-  for (let i = 0; i < missing.length; i += 8) {
-    await Promise.all(missing.slice(i, i + 8).map(async (mint) => {
+  for (let i = 0; i < missing.length; i += 4) {
+    await Promise.all(missing.slice(i, i + 4).map(async (mint) => {
       const got = await history(w, { sortOrder: "asc", limit: 5, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "in", mint } } }).catch(() => []);
       got.forEach(read);
     }));
@@ -125,8 +130,8 @@ async function check(w: string) {
 
   const co = new Map<string, { mints: Set<string>; before: number; same: number }>();
   let checked = 0;
-  for (let i = 0; i < coins.length; i += 6) {
-    await Promise.all(coins.slice(i, i + 6).map(async (b) => {
+  for (let i = 0; i < coins.length; i += 3) {
+    await Promise.all(coins.slice(i, i + 3).map(async (b) => {
       const list = await history(b.mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: b.slot - 1, lte: b.slot } } }).catch(() => null);
       if (!list) return;
       checked++;
@@ -188,7 +193,7 @@ async function check(w: string) {
 
   const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 7, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    v: 8, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
     // older fields the app still reads
     signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
     origin: mine,
@@ -201,7 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 7) out = null; // older results (shallow scan) are redone
+    if (out?.v !== 8) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);

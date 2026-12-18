@@ -5,14 +5,21 @@ import { fundersOf, saveFunders, type Funder } from "./db.js";
 
 const key = () => process.env.HELIUS_API_KEY ?? "";
 
-async function rpc(method: string, params: unknown[]) {
-  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key()}`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(12000),
-  });
-  const j: any = await r.json();
-  if (j.error) throw new Error(j.error.message ?? "RPC error");
-  return j.result;
+// retries when Helius says "too many requests" (deep scans make many calls), waiting a bit longer each time
+async function rpc(method: string, params: unknown) {
+  const key = process.env.HELIUS_API_KEY;
+  if (!key) throw new Error("HELIUS_API_KEY is not set");
+  for (let tryNo = 0; ; tryNo++) {
+    const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(12000),
+    });
+    const j: any = r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
+    const busy = r.status === 429 || j.error?.code === 429 || j.error?.code === -32429;
+    if (busy && tryNo < 4) { await new Promise((ok) => setTimeout(ok, 600 * 2 ** tryNo + Math.random() * 300)); continue; }
+    if (j.error) throw new Error(j.error.message ?? "RPC error");
+    return j.result;
+  }
 }
 
 let fundedByWorks = true; // flips off for this instance if our plan can't use it
@@ -64,8 +71,8 @@ export async function fundersFor(wallets: string[]): Promise<Record<string, Fund
   // "busy" = the old lookup gave up on wallets with 1000+ transactions; look those up again
   const todo = uniq.filter((w) => { const f = saved.get(w); if (f && f.kind !== "busy") { out[w] = f; return false; } return true; });
   const fresh: { wallet: string; f: Funder }[] = [];
-  for (let i = 0; i < todo.length; i += 8) {
-    const part = todo.slice(i, i + 8);
+  for (let i = 0; i < todo.length; i += 4) {
+    const part = todo.slice(i, i + 4);
     const got = await Promise.all(part.map(lookUp));
     part.forEach((w, j) => { const f = got[j]; if (f) { out[w] = f; fresh.push({ wallet: w, f }); } });
   }
