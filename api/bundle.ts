@@ -122,12 +122,14 @@ async function check(mint: string, extra: string[]) {
   }).sort((a, b) => b.pct - a.pct);
 
   return {
-    v: 3, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
+    v: 4, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
     buyersAtLaunch: bought.size,
     launchPct: [...bought.values()].reduce((s, b) => s + pct(b.got), 0),
     buyers: buyers.map(([w, b]) => ({ w, pct: pct(b.got), block: b.slot - slot, why: why.get(w) ?? null, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
     extra: extra.map((w) => ({ w, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
     groups, cashChecked: !!cash, sendsRead: cash?.sends ?? {},
+    // every money link found through cash-outs, so anyone can check it
+    cashLinks: (cash?.links ?? []).map((l) => ({ ...l, senders: l.direct ? null : cash?.places[l.via]?.senders ?? null })),
   };
 }
 
@@ -138,7 +140,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `${mint}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 3) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
+    if (out?.v !== 4) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
     if (!out) {
       out = await check(mint, extra);
       if (!out) return res.status(404).json({ error: "Couldn't find that coin's launch." });
