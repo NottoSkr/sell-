@@ -6,12 +6,14 @@
 // 3. Groups: wallets joined by money (one funded the other, or both trace to the same private wallet).
 //    A group holding a big share at launch is what a bundle is, proven by money and not by timing alone.
 // `with` adds up to 4 more wallets (a KOL's known wallets) to check against the groups.
-// Costs roughly 500-2,000 Helius credits the first time; saved for good after that (a launch never changes).
+// 4. Where they cash out (api/_lib/cashout.ts): sending to each other or to the same personal deposit address.
+// Costs roughly 2,000-5,000 Helius credits the first time; saved for good after that (a launch never changes).
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { originChain, type Hop } from "./_lib/funders.js";
 import { savedBundle, saveBundle } from "./_lib/db.js";
+import { cashLinks } from "./_lib/cashout.js";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const WINDOW = 4; // blocks after the creation block that still count as "at launch"
 
@@ -96,25 +98,36 @@ async function check(mint: string, extra: string[]) {
       else owner.set(h.addr, w);
     }
   }
+  // 4. where they cash out: sending to each other, or to the same personal deposit address (survives exchanges)
+  const cash = await cashLinks(wallets).catch(() => null);
+  for (const l of cash?.links ?? []) {
+    join(l.a, l.b);
+    const how = l.direct ? "sent money straight to another of these wallets"
+      : l.deposit ? `same personal deposit address${l.exchange && !l.exchange.startsWith("an ") ? ` (${l.exchange})` : ""}` : "sent money to the same private wallet";
+    why.set(l.a, why.get(l.a) ?? how); why.set(l.b, why.get(l.b) ?? how);
+  }
   const pct = (v: number) => (v / supply) * 100;
   const groupsMap = new Map<string, string[]>();
   for (const w of wallets) { const g = find(w); groupsMap.set(g, [...(groupsMap.get(g) ?? []), w]); }
   const groups = [...groupsMap.values()].filter((g) => g.length >= 2).map((g) => {
     const shared = [...new Set(g.flatMap((w) => (trails.get(w) ?? []).filter(linkable).map((h) => h.addr)))]
       .filter((a) => g.filter((w) => (trails.get(w) ?? []).some((h) => h.addr === a)).length >= 2 || g.includes(a));
+    const cashVia = [...new Set((cash?.links ?? []).filter((l) => g.includes(l.a) && g.includes(l.b) && !l.direct).map((l) => l.via))];
     return {
       wallets: g, withDev: g.includes(dev), withExtra: g.filter((w) => extra.includes(w)),
       pct: g.reduce((s, w) => s + pct(bought.get(w)?.got ?? 0), 0), sources: shared.slice(0, 4),
+      cashOut: cashVia.slice(0, 4).map((a) => ({ addr: a, deposit: !!cash?.places[a]?.deposit, exchange: cash?.places[a]?.exchange ?? null })),
+      direct: (cash?.links ?? []).some((l) => l.direct && g.includes(l.a) && g.includes(l.b)),
     };
   }).sort((a, b) => b.pct - a.pct);
 
   return {
-    v: 2, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
+    v: 3, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
     buyersAtLaunch: bought.size,
     launchPct: [...bought.values()].reduce((s, b) => s + pct(b.got), 0),
     buyers: buyers.map(([w, b]) => ({ w, pct: pct(b.got), block: b.slot - slot, why: why.get(w) ?? null, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
     extra: extra.map((w) => ({ w, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
-    groups,
+    groups, cashChecked: !!cash, sendsRead: cash?.sends ?? {},
   };
 }
 
@@ -125,7 +138,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `${mint}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 2) out = null; // v1 could treat Binance wallets as private links
+    if (out?.v !== 3) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
     if (!out) {
       out = await check(mint, extra);
       if (!out) return res.status(404).json({ error: "Couldn't find that coin's launch." });
