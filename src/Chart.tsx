@@ -109,7 +109,8 @@ export default function Chart({ pool, mint, symbol, image, supply, launched, tic
 
   // style + number format
   useEffect(() => {
-    const f = { type: "custom" as const, formatter: (v: number) => (useMcap ? fmtMcap(v) : fmtPx(v)), minMove: useMcap ? 1 : 1e-12 };
+    // below zero is only the empty margin under the lowest candle: no label there
+    const f = { type: "custom" as const, formatter: (v: number) => (v < 0 ? "" : useMcap ? fmtMcap(v) : fmtPx(v)), minMove: useMcap ? 1 : 1e-12 };
     candle.current?.applyOptions({ visible: style === "candles", priceFormat: f });
     line.current?.applyOptions({ visible: style === "line", priceFormat: f });
   }, [style, useMcap]);

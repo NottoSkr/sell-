@@ -85,8 +85,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         label: w === pool ? "LP" : labels.get(w) ?? null,
         pnl: w === pool ? null : pnl.get(w) ?? null,
       }));
+    // "same-size bags": 3+ top holders (not the pool) holding almost exactly the same amount, within 2% of each
+    // other. Real buyers never line up like that; one wallet splitting its supply into many does.
+    const real = ranked.filter(([w]) => w !== pool && (w as string) !== mint).map(([w, a]) => ({ w, a, pct: (a / total) * 100 })).filter((x) => x.pct >= 0.3);
+    let best: typeof real = [];
+    const sorted = [...real].sort((x, y) => x.a - y.a);
+    for (let i = 0; i < sorted.length; i++) {
+      let j = i;
+      while (j + 1 < sorted.length && sorted[j + 1].a <= sorted[i].a * 1.02) j++;
+      if (j - i + 1 > best.length) best = sorted.slice(i, j + 1);
+    }
+    const sameSize = best.length >= 3
+      ? { count: best.length, eachPct: best.reduce((s, x) => s + x.pct, 0) / best.length, totalPct: best.reduce((s, x) => s + x.pct, 0), wallets: best.map((x) => x.w) }
+      : null;
     res.setHeader("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
-    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct, rows });
+    // the biggest single holder that isn't the pool (one wallet holding most of the supply can dump it all)
+    const topOne = real.length ? { w: real[0].w, pct: real[0].pct } : null;
+    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct, rows, sameSize, topOne, holdersRead: ranked.length });
   } catch {
     // fallback: CoinGecko's list
     try {
