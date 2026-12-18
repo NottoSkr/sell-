@@ -57,7 +57,9 @@ async function check(mint: string, day: string, extra: string[], h0: number, h1:
     const list: any[] = Array.isArray(r) ? r : r?.data ?? [];
     pages++; read += list.length;
     for (const tx of list) {
-      const p = keyOf(tx?.transaction?.message?.accountKeys?.[0]);
+      // every wallet that signed this transaction (a bot or relayer can pay the fee for the real seller)
+      const signers: string[] = (tx?.transaction?.message?.accountKeys ?? []).filter((k: any) => typeof k === "object" && k?.signer).map(keyOf);
+      for (const p of signers.length ? signers : [keyOf(tx?.transaction?.message?.accountKeys?.[0])]) {
       if (!p) continue;
       const d = tokenDelta(tx, mint, p);
       if (d >= 0) continue;
@@ -65,6 +67,7 @@ async function check(mint: string, day: string, extra: string[], h0: number, h1:
       const t = (tx.blockTime ?? 0) * 1000;
       s.sold += -d; s.sol += solDelta(tx, p); s.txs++; s.first = Math.min(s.first, t); s.last = Math.max(s.last, t);
       sellers.set(p, s);
+      }
     }
     token = Array.isArray(r) ? null : r?.paginationToken ?? null;
     if (!token || list.length < 1000) { complete = true; break; }
