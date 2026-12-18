@@ -12,9 +12,9 @@
 // Costs ~10 Helius credits per call (~150-300 per check). Results are cached 6 hours.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { savedSideCheck, saveSideCheck } from "./_lib/db.js";
-import { fundersFor } from "./_lib/funders.js";
+import { originChain } from "./_lib/funders.js";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // base currencies: getting these isn't "buying a coin"
 const BASE = new Set([
@@ -63,23 +63,50 @@ function deltas(tx: any): Map<string, Map<string, number>> {
 }
 
 type Buy = { mint: string; slot: number; at: number };
-async function check(w: string) {
-  const mine = await history(w, { sortOrder: "desc", limit: 1000 });
-  const buys = new Map<string, Buy>();           // mint -> its most recent buy in this window
-  const sells = new Map<string, number[]>();     // mint -> times this wallet sold it
-  for (const tx of mine) {
-    if (payer(tx) !== w) continue;
+type Hop = import("./_lib/funders.js").Hop;
+
+// Big KOL wallets get so much spam (airdrops, dust) that their last 1000 transactions can cover under an hour.
+// Spam only ever comes IN, so the deep scan starts from tokens the wallet sent OUT (its sells), which
+// spam can't reach and which go back weeks. For each coin it sold, it then looks up that coin's first
+// incoming transfer to the wallet (its buy). The plain recent window still catches coins not sold yet.
+async function findBuys(w: string) {
+  const buys = new Map<string, Buy>();         // mint -> buy (earliest one we found)
+  const sells = new Map<string, number[]>();   // mint -> times this wallet sold it
+  const note = (mint: string, b: Buy) => { const x = buys.get(mint); if (!x || b.slot < x.slot) buys.set(mint, b); };
+  const read = (tx: any) => {
+    if (payer(tx) !== w) return;
     for (const [mint, d] of deltas(tx).get(w) ?? []) {
       if (BASE.has(mint)) continue;
-      if (d > 0 && !buys.has(mint)) buys.set(mint, { mint, slot: tx.slot, at: when(tx) });
+      if (d > 0) note(mint, { mint, slot: tx.slot, at: when(tx) });
       if (d < 0) sells.set(mint, [...(sells.get(mint) ?? []), when(tx)]);
     }
+  };
+  const [recent, out] = await Promise.all([
+    history(w, { sortOrder: "desc", limit: 1000 }),
+    history(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }).catch(() => [] as any[]),
+  ]);
+  recent.forEach(read); out.forEach(read);
+  // coins sold, newest sale first, whose buy wasn't in what we read: find the buy directly
+  const lastSale = (m: string) => Math.max(...(sells.get(m) ?? [0]));
+  const missing = [...sells.keys()].filter((m) => !buys.has(m)).sort((x, y) => lastSale(y) - lastSale(x)).slice(0, 16);
+  for (let i = 0; i < missing.length; i += 8) {
+    await Promise.all(missing.slice(i, i + 8).map(async (mint) => {
+      const got = await history(w, { sortOrder: "asc", limit: 5, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "in", mint } } }).catch(() => []);
+      got.forEach(read);
+    }));
   }
-  const coins = [...buys.values()].slice(0, 12);
-  // first sale of each coin after its buy: when the "public" wallet took profit
+  const signedRecent = recent.filter((tx) => payer(tx) === w).length;
+  const oldest = (l: any[]) => (l.length ? when(l[l.length - 1]) : null);
+  return { buys, sells, scan: { recent: recent.length, signedRecent, recentFrom: oldest(recent), sellTx: out.length, sellsFrom: oldest(out) } };
+}
+
+async function check(w: string) {
+  const { buys, sells, scan } = await findBuys(w);
+  // the coins to test: most recent buys first, preferring ones it also sold (the dump pattern)
+  const coins = [...buys.values()].sort((x, y) => (sells.has(y.mint) ? 1 : 0) - (sells.has(x.mint) ? 1 : 0) || y.at - x.at).slice(0, 16);
   const mySell = (b: Buy) => Math.min(...(sells.get(b.mint) ?? []).filter((t) => t >= b.at), Infinity);
 
-  const co = new Map<string, { mints: Set<string>; before: number; same: number; buyAt: Map<string, number> }>();
+  const co = new Map<string, { mints: Set<string>; before: number; same: number }>();
   let checked = 0;
   for (let i = 0; i < coins.length; i += 4) {
     await Promise.all(coins.slice(i, i + 4).map(async (b) => {
@@ -87,7 +114,7 @@ async function check(w: string) {
       if (!list) return;
       checked++;
       const sold = new Set<string>();
-      const got = new Map<string, number>(); // wallet -> slot of its buy
+      const got = new Map<string, number>();
       for (const tx of list) {
         const p = payer(tx);
         if (!p || p === w) continue;
@@ -97,28 +124,29 @@ async function check(w: string) {
       }
       for (const [p, slot] of got) {
         if (sold.has(p)) continue; // bought and sold around the same buy = sandwich/MEV bot
-        const c = co.get(p) ?? { mints: new Set<string>(), before: 0, same: 0, buyAt: new Map() };
-        c.mints.add(b.mint); c.buyAt.set(b.mint, slot);
+        const c = co.get(p) ?? { mints: new Set<string>(), before: 0, same: 0 };
+        c.mints.add(b.mint);
         if (slot < b.slot) c.before++; else c.same++;
         co.set(p, c);
       }
     }));
   }
 
-  const repeat = [...co.entries()].filter(([, c]) => c.mints.size >= 2).sort((a, b) => b[1].mints.size - a[1].mints.size || (b[1].before - a[1].before));
+  const repeat = [...co.entries()].filter(([, c]) => c.mints.size >= 2).sort((a, b) => b[1].mints.size - a[1].mints.size || b[1].before - a[1].before);
   const top = repeat.slice(0, 6);
-  const funders = top.length ? await fundersFor([w, ...top.map(([x]) => x)]).catch(() => ({} as Record<string, any>)) : {};
-  const myFunder = funders[w]?.funder && !funders[w]?.name ? funders[w].funder : null;
+  // where the money came from, up to 3 steps back, for the main wallet and every suspect
+  const [mine, ...theirs] = await Promise.all([w, ...top.map(([x]) => x)].map((x) => originChain(x).catch(() => [] as Hop[])));
+  const linkable = (h: Hop) => !h.hub && !h.name;
+  const myTrail = new Set(mine.filter(linkable).map((h) => h.addr));
 
-  const suspects = await Promise.all(top.map(async ([x, c]) => {
-    // did it sell those shared coins before the main wallet did?
+  const suspects = await Promise.all(top.map(async ([x, c], i) => {
     let soldFirst = 0, compared = 0;
-    const theirs = await history(x, { sortOrder: "desc", limit: 200 }).catch(() => []);
+    const hist = await history(x, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }).catch(() => []);
     for (const mint of c.mints) {
       const b = buys.get(mint)!;
       const mine1 = mySell(b);
       let their1 = Infinity;
-      for (const tx of theirs) {
+      for (const tx of hist) {
         if (payer(tx) !== x) continue;
         const d = deltas(tx).get(x)?.get(mint) ?? 0;
         if (d < 0 && when(tx) >= b.at) their1 = Math.min(their1, when(tx));
@@ -127,24 +155,27 @@ async function check(w: string) {
       compared++;
       if (their1 < mine1) soldFirst++;
     }
-    const f = funders[x];
-    const fundedByMain = f?.funder === w;
-    const sameFunder = !!myFunder && f?.funder === myFunder;
-    // strong: money link, or rides along on 3+ coins AND exits before the main wallet on at least half
-    // medium: rides along on 3+ coins and either exits first at least once or buys a block BEFORE the main wallet
-    // copy: same block every time but never exits first = a fast copy-trade bot, not a side wallet
+    const trail = theirs[i] ?? [];
+    // money links: the main wallet funded it (any step back), it funded the main wallet, or both trace to the
+    // same wallet that isn't an exchange/hub
+    const fundedByMain = trail.some((h) => h.addr === w);
+    const fundedMain = mine.some((h) => h.addr === x);
+    const shared = trail.find((h) => linkable(h) && myTrail.has(h.addr))?.addr ?? null;
     const together = c.mints.size;
-    const strength = fundedByMain || sameFunder || (together >= 3 && compared > 0 && soldFirst * 2 >= compared) ? "strong"
+    const money = fundedByMain || fundedMain || !!shared;
+    const strength = money || (together >= 3 && compared > 0 && soldFirst * 2 >= compared) ? "strong"
       : together >= 3 && (soldFirst >= 1 || c.before >= 1) ? "medium"
       : together >= 3 && soldFirst === 0 && c.before === 0 ? "copy" : "weak";
-    return { w: x, together: c.mints.size, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, sameFunder, strength };
+    return { w: x, together, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, fundedMain, sameFunder: !!shared, sharedOrigin: shared, trail, strength };
   }));
 
-  // how many of the scanned transactions this wallet actually signed (the rest is spam/airdrops sent to it)
-  const signed = mine.filter((tx) => payer(tx) === w).length;
+  const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 3, w, at: Date.now(), signed, oldest: mine.length ? when(mine[mine.length - 1]) : null, coinsChecked: checked, coinsBought: buys.size, txScanned: mine.length,
-    suspects: suspects.sort((a, b) => ["strong", "medium", "copy", "weak"].indexOf(a.strength) - ["strong", "medium", "copy", "weak"].indexOf(b.strength) || b.together - a.together),
+    v: 4, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    // older fields the app still reads
+    signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
+    origin: mine,
+    suspects: suspects.sort((a, b) => rank.indexOf(a.strength) - rank.indexOf(b.strength) || b.together - a.together),
   };
 }
 
@@ -153,7 +184,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 3) out = null; // older results (200-transaction scan) are redone
+    if (out?.v !== 4) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
