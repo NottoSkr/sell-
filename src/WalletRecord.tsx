@@ -348,8 +348,10 @@ export default function WalletRecord() {
 
 // "Side wallet check": wallets that keep buying in the same block as this one (or the block before), then
 // sell first. Runs only when tapped (it costs Helius credits); results are cached 6 hours on the server.
-type Suspect = { w: string; together: number; before: number; sameBlock: number; soldFirst: number; compared: number; fundedByMain: boolean; sameFunder: boolean; strength: "strong" | "medium" | "copy" | "weak" };
-type SideResult = { coinsChecked: number; coinsBought: number; suspects: Suspect[]; at: number };
+type Hop = { addr: string; at: number | null; name: string | null; hub: boolean };
+type Suspect = { w: string; together: number; before: number; sameBlock: number; soldFirst: number; compared: number; fundedByMain: boolean; fundedMain?: boolean; sameFunder: boolean; sharedOrigin?: string | null; strength: "strong" | "medium" | "copy" | "weak" };
+type SideResult = { coinsChecked: number; coinsBought: number; coinsSold?: number; sellsFrom?: number | null; recentFrom?: number | null; origin?: Hop[]; suspects: Suspect[]; at: number };
+const day = (t: number) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }) {
   const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
   const [d, setD] = useState<SideResult | null>(null);
@@ -375,7 +377,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
           </button>
         )}
       </div>
-      {state === "running" && <p className="mt-3 text-xs text-zinc-400">Reading its last 1,000 transactions and every block it bought in. About 20 seconds.</p>}
+      {state === "running" && <p className="mt-3 text-xs text-zinc-400">Going past the spam: every coin it sold, where it bought each one, who bought in the same block, and where everyone's money came from. Up to a minute.</p>}
       {state === "failed" && <p className="mt-3 text-xs text-red-300">Couldn't finish the check. Try again in a minute.</p>}
       {d && (
         <div className="mt-3 space-y-2">
@@ -384,11 +386,16 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
               ? `${shown.length} possible side wallet${shown.length === 1 ? "" : "s"} across its last ${d.coinsChecked} coins.`
               : `No side wallets found across its last ${d.coinsChecked} coins.`}
           </p>
+          {d.coinsSold !== undefined && (
+            <p className="text-[12px] text-zinc-400">
+              Checked {d.coinsChecked} coins: {d.coinsSold} it sold{d.sellsFrom ? ` (sells back to ${day(d.sellsFrom)})` : ""} plus its newest buys. Spam sent to the wallet is skipped.
+            </p>
+          )}
           {shown.map((s) => {
             const why = [
               `bought in the same block on ${s.together} coins${s.before ? ` (${s.before}× a block earlier)` : ""}`,
               s.compared ? `sold first on ${s.soldFirst} of ${s.compared}` : null,
-              s.fundedByMain ? "funded by this wallet" : s.sameFunder ? "same funder as this wallet" : null,
+              s.fundedByMain ? "funded by this wallet" : s.fundedMain ? "it funded this wallet" : s.sharedOrigin ? `same money source as this wallet (${short(s.sharedOrigin)})` : null,
             ].filter(Boolean).join(" · ");
             return (
               <button key={s.w} onClick={() => onWallet(s.w)}
@@ -414,6 +421,27 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+          {d.origin && (
+            <div className="rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+              <p className="text-[13px] font-semibold text-zinc-200">Where this wallet's money came from</p>
+              {d.origin.length === 0
+                ? <p className="mt-0.5 text-[12px] text-zinc-400">Couldn't trace who first funded it.</p>
+                : <div className="mt-2 space-y-1.5">
+                    {d.origin.map((h, i) => (
+                      <button key={h.addr} onClick={() => onWallet(h.addr)}
+                        className="flex w-full items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 text-left ring-1 ring-inset ring-white/10 active:bg-white/10">
+                        <span className="w-14 shrink-0 text-[11px] text-zinc-500">{i === 0 ? "Funded by" : `${i + 1} steps back`}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-mono text-[13px] text-zinc-100">{h.name ?? short(h.addr)}</span>
+                          <span className="block text-[11px] text-zinc-400">{[h.at ? day(h.at) : null, h.hub ? "exchange or busy hub, trail stops here" : null].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
+                      </button>
+                    ))}
+                  </div>}
+              <p className="mt-2 text-[11px] text-zinc-500">A shared source only counts as a link when it isn't an exchange or a busy hub, since thousands of people withdraw from the same exchange.</p>
             </div>
           )}
           {weak > 0 && <p className="text-[11px] text-zinc-500">{weak} more wallet{weak === 1 ? "" : "s"} matched on just 2 coins with nothing else linking them. Left out, too weak to mean much.</p>}
