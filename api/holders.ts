@@ -99,7 +99,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? { count: best.length, eachPct: best.reduce((s, x) => s + x.pct, 0) / best.length, totalPct: best.reduce((s, x) => s + x.pct, 0), wallets: best.map((x) => x.w) }
       : null;
     res.setHeader("Cache-Control", "s-maxage=15, stale-while-revalidate=30");
-    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct, rows, sameSize, holdersRead: ranked.length });
+    // the biggest single holder that isn't the pool (one wallet holding most of the supply can dump it all)
+    const topOne = real.length ? { w: real[0].w, pct: real[0].pct } : null;
+    return res.status(200).json({ source: "chain", at: Date.now(), top10Pct, rows, sameSize, topOne, holdersRead: ranked.length });
   } catch {
     // fallback: CoinGecko's list
     try {

@@ -817,18 +817,19 @@ function CoinStats({ mcap, vol, launched }: { mcap: number | null; vol: number |
 
 // every token-level warning in one button; opens grouped as Danger / Heads-up / Good
 type SameSize = { count: number; eachPct: number; totalPct: number; wallets: string[] };
+type HolderFlags = { sameSize: SameSize | null; topOne: { w: string; pct: number } | null };
 // top holders holding the same-size bag (read once from the chain; cheap)
 function useSameSize(mint: string, pool: string | null) {
-  const [d, setD] = useState<SameSize | null>(null);
+  const [d, setD] = useState<HolderFlags | null>(null);
   useEffect(() => {
     let dead = false; setD(null);
     if (!pool) return;
-    fetch(`/api/holders?mint=${mint}&pool=${pool}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead) setD(j?.sameSize ?? null); }).catch(() => {});
+    fetch(`/api/holders?mint=${mint}&pool=${pool}`).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!dead) setD(j?.rows ? { sameSize: j.sameSize ?? null, topOne: j.topOne ?? null } : null); }).catch(() => {});
     return () => { dead = true; };
   }, [mint, pool]);
   return d;
 }
-function SafetyCheck({ about, offSite, onAbout, extra = [], sameSize = null, launch = null }: { about: ReturnType<typeof useAbout>["d"]; offSite: boolean; onAbout: () => void; extra?: string[]; sameSize?: SameSize | null; launch?: LaunchData["launch"] }) {
+function SafetyCheck({ about, offSite, onAbout, extra = [], sameSize = null, launch = null }: { about: ReturnType<typeof useAbout>["d"]; offSite: boolean; onAbout: () => void; extra?: string[]; sameSize?: HolderFlags | null; launch?: LaunchData["launch"] }) {
   type Item = { text: string; tap?: () => void; title?: string };
   const danger: Item[] = [], heads: Item[] = [], good: Item[] = [], info: Item[] = [];
   const pw = about?.pairedWith;
@@ -837,10 +838,12 @@ function SafetyCheck({ about, offSite, onAbout, extra = [], sameSize = null, lau
   if (about?.startsFrozen) danger.push({ text: "New wallets start frozen" });
   if (about?.nonTransferable) danger.push({ text: "Token can't be transferred" });
   // one wallet split into many: same-size bags among the top holders
-  if (sameSize) {
-    const f = (n: number) => (n < 10 ? n.toFixed(1) : n.toFixed(0));
-    (sameSize.totalPct >= 10 ? danger : heads).push({ text: `${sameSize.count} top wallets hold the same-size bag (~${f(sameSize.eachPct)}% each, ${f(sameSize.totalPct)}% total)`, title: "Real buyers never hold matching amounts; one wallet splitting its supply does" });
-  }
+  const f1 = (n: number) => (n < 10 ? n.toFixed(1) : n.toFixed(0));
+  const ss = sameSize?.sameSize;
+  if (ss) (ss.totalPct >= 10 ? danger : heads).push({ text: `${ss.count} top wallets hold the same-size bag (~${f1(ss.eachPct)}% each, ${f1(ss.totalPct)}% total)`, title: "Real buyers never hold matching amounts; one wallet splitting its supply does" });
+  // one wallet (not the pool) holding most of the supply can dump it all at once
+  const t1 = sameSize?.topOne;
+  if (t1 && t1.pct >= 20) (t1.pct >= 50 ? danger : heads).push({ text: `One wallet holds ${f1(t1.pct)}% of the supply`, tap: () => openWallet(t1.w, null) });
   // the creator and the wallets buying in its launch block took a big share of the supply
   const atLaunch = launch ? (launch.devBuyPct ?? 0) + (launch.sameBlock?.pct ?? 0) : 0;
   if (atLaunch >= 20) (atLaunch >= 50 ? danger : heads).push({
