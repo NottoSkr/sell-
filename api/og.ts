@@ -126,7 +126,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).send(buf);
   } catch (e) {
     console.error("og", (e as Error).message);
-    res.setHeader("Location", `${SITE}/coin-512.png`);
+    res.setHeader("Location", `${SITE}/share-logo.png`);
     return res.status(302).end();
   }
 }
