@@ -877,7 +877,7 @@ type BHop = { addr: string; at: number | null; name: string | null; hub: boolean
 type BundleData = {
   createdAt: number; dev: string; window: number; buyersAtLaunch: number; launchPct: number;
   buyers: { w: string; pct: number; block: number; why: string | null; group: number; trail: BHop[] }[];
-  groups: { wallets: string[]; withDev: boolean; pct: number; sources: string[] }[];
+  groups: { wallets: string[]; withDev: boolean; pct: number; sources: string[]; direct?: boolean; cashOut?: { addr: string; deposit: boolean }[] }[];
 };
 function BundleCheck({ mint }: { mint: string }) {
   const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
@@ -904,7 +904,7 @@ function BundleCheck({ mint }: { mint: string }) {
           </button>
         )}
       </div>
-      {state === "running" && <p className="mt-2 text-xs text-zinc-400">Tracing every launch buyer's money up to 3 steps back. Up to a minute.</p>}
+      {state === "running" && <p className="mt-2 text-xs text-zinc-400">Tracing where every launch buyer's money came from and where it went. Up to 2 minutes.</p>}
       {state === "failed" && <p className="mt-2 text-xs text-red-300">Couldn't finish the check. Try again in a minute.</p>}
       {d && (
         <div className="mt-2 space-y-2">
@@ -926,8 +926,16 @@ function BundleCheck({ mint }: { mint: string }) {
                   );
                 })}
               </div>
+              {g.direct && <p className="mt-1.5 text-[12px] text-zinc-200">These wallets sent SOL straight to each other.</p>}
+              {(g.cashOut?.length ?? 0) > 0 && (
+                <p className="mt-1 text-[12px] text-zinc-200">They cash out to the same {g.cashOut!.some((c) => c.deposit) ? "personal exchange deposit address" : "private wallet"}{g.cashOut!.length > 1 ? "es" : ""}:{" "}
+                  {g.cashOut!.slice(0, 3).map((c) => (
+                    <button key={c.addr} onClick={() => openWallet(c.addr, null)} className="mx-0.5 rounded-md bg-white/[0.06] px-1.5 font-mono text-[11px] text-amber-200 ring-1 ring-inset ring-white/10">{sh(c.addr)} ›</button>
+                  ))}
+                </p>
+              )}
               {g.sources.length > 0 && (
-                <p className="mt-1.5 text-[12px] text-zinc-300">Money traces to{" "}
+                <p className="mt-1.5 text-[12px] text-zinc-300">Funding traces to{" "}
                   {g.sources.slice(0, 2).map((a, j) => (
                     <button key={a} onClick={() => openWallet(a, null)} className="mx-0.5 rounded-md bg-white/[0.06] px-1.5 font-mono text-[11px] text-amber-200 ring-1 ring-inset ring-white/10">{sh(a)} ›</button>
                   ))}
@@ -941,7 +949,7 @@ function BundleCheck({ mint }: { mint: string }) {
               Not linked: {d.buyers.filter((b) => b.group < 0 || !big.some((g) => g.wallets.includes(b.w))).map((b) => `${sh(b.w)} (${p(b.pct)})`).join(", ")}
             </p>
           )}
-          <p className="text-[11px] text-zinc-500">Launch = the creation block and the {d.window} blocks after it. Linked = one funded the other, or both trace to the same private wallet. Exchanges and busy hubs never count. From Helius.</p>
+          <p className="text-[11px] text-zinc-500">Launch = the creation block and the {d.window} blocks after it. Linked = they sent each other money, cash out to the same personal deposit address, or were funded by the same private wallet. Exchanges and busy hubs never count. From Helius.</p>
         </div>
       )}
     </div>
