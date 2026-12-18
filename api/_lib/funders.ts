@@ -5,14 +5,21 @@ import { fundersOf, saveFunders, type Funder } from "./db.js";
 
 const key = () => process.env.HELIUS_API_KEY ?? "";
 
-async function rpc(method: string, params: unknown[]) {
-  const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key()}`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8000),
-  });
-  const j: any = await r.json();
-  if (j.error) throw new Error(j.error.message ?? "RPC error");
-  return j.result;
+// retries when Helius says "too many requests" (deep scans make many calls), waiting a bit longer each time
+async function rpc(method: string, params: unknown) {
+  const key = process.env.HELIUS_API_KEY;
+  if (!key) throw new Error("HELIUS_API_KEY is not set");
+  for (let tryNo = 0; ; tryNo++) {
+    const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(12000),
+    });
+    const j: any = r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
+    const busy = r.status === 429 || j.error?.code === 429 || j.error?.code === -32429;
+    if (busy && tryNo < 4) { await new Promise((ok) => setTimeout(ok, 600 * 2 ** tryNo + Math.random() * 300)); continue; }
+    if (j.error) throw new Error(j.error.message ?? "RPC error");
+    return j.result;
+  }
 }
 
 let fundedByWorks = true; // flips off for this instance if our plan can't use it
@@ -28,21 +35,24 @@ async function viaHelius(w: string): Promise<Funder | null | undefined> {
   return { funder: j.funder ?? null, name: j.funderName ?? j.name ?? null, kind: j.funderType ?? j.type ?? null, at: Number.isFinite(ts) ? (ts < 1e12 ? ts * 1000 : ts) : null };
 }
 
-// fallback: the wallet's first transaction; who sent it SOL there
+// fallback: the wallet's very first transaction (oldest-first, so busy wallets with spam no longer block it);
+// who sent it SOL there, or created the account for it
 async function viaChain(w: string): Promise<Funder | null | undefined> {
-  const sigs: any[] = await rpc("getSignaturesForAddress", [w, { limit: 1000 }]);
-  if (!sigs?.length) return { funder: null, name: null, kind: null, at: null };
-  if (sigs.length >= 1000) return { funder: null, name: null, kind: "busy", at: null }; // too old/busy to trace cheaply
-  const first = sigs[sigs.length - 1];
-  const tx: any = await rpc("getTransaction", [first.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 }]);
+  const r: any = await rpc("getTransactionsForAddress", [w, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1, sortOrder: "asc", limit: 1 }]);
+  const tx: any = (Array.isArray(r) ? r : r?.data ?? [])[0];
+  if (!tx) return { funder: null, name: null, kind: null, at: null };
+  const at = (tx.blockTime ?? 0) * 1000 || null;
   const ixs = [...(tx?.transaction?.message?.instructions ?? []), ...(tx?.meta?.innerInstructions ?? []).flatMap((x: any) => x.instructions)];
   for (const ix of ixs) {
     const p = ix?.parsed;
     if (ix?.program !== "system" || !p) continue;
-    if ((p.type === "transfer" || p.type === "transferWithSeed") && p.info?.destination === w) return { funder: p.info.source, name: null, kind: null, at: (first.blockTime ?? 0) * 1000 || null };
-    if ((p.type === "createAccount" || p.type === "createAccountWithSeed") && p.info?.newAccount === w) return { funder: p.info.source, name: null, kind: null, at: (first.blockTime ?? 0) * 1000 || null };
+    if ((p.type === "transfer" || p.type === "transferWithSeed") && p.info?.destination === w) return { funder: p.info.source, name: null, kind: null, at };
+    if ((p.type === "createAccount" || p.type === "createAccountWithSeed") && p.info?.newAccount === w) return { funder: p.info.source, name: null, kind: null, at };
   }
-  return { funder: null, name: null, kind: null, at: (first.blockTime ?? 0) * 1000 || null };
+  // no SOL transfer to it: whoever paid for its first transaction set it up
+  const k = tx?.transaction?.message?.accountKeys?.[0];
+  const payer = typeof k === "string" ? k : k?.pubkey;
+  return { funder: payer && payer !== w ? payer : null, name: null, kind: payer && payer !== w ? "payer" : null, at };
 }
 
 async function lookUp(w: string): Promise<Funder | undefined> {
@@ -58,13 +68,52 @@ export async function fundersFor(wallets: string[]): Promise<Record<string, Fund
   const uniq = [...new Set(wallets)];
   const saved = await fundersOf(uniq).catch(() => new Map<string, Funder>());
   const out: Record<string, Funder> = {};
-  const todo = uniq.filter((w) => { const f = saved.get(w); if (f) out[w] = f; return !f; });
+  // "busy" = the old lookup gave up on wallets with 1000+ transactions; look those up again
+  const todo = uniq.filter((w) => { const f = saved.get(w); if (f && f.kind !== "busy") { out[w] = f; return false; } return true; });
   const fresh: { wallet: string; f: Funder }[] = [];
-  for (let i = 0; i < todo.length; i += 8) {
-    const part = todo.slice(i, i + 8);
+  for (let i = 0; i < todo.length; i += 4) {
+    const part = todo.slice(i, i + 4);
     const got = await Promise.all(part.map(lookUp));
     part.forEach((w, j) => { const f = got[j]; if (f) { out[w] = f; fresh.push({ wallet: w, f }); } });
   }
   await saveFunders(fresh).catch(() => {});
+  return out;
+}
+
+// A "hub" is a wallet doing 1000+ transactions in under 3 days: exchange hot wallets, bots, routers.
+// Two wallets both funded by a hub prove nothing (thousands of people withdraw from Binance), so hubs are
+// shown but never count as a link. One signatures-only call (flat 10 Helius credits).
+const hubs = new Map<string, boolean>();
+export async function isHub(addr: string): Promise<boolean> {
+  if (hubs.has(addr)) return hubs.get(addr)!;
+  let hub = false;
+  try {
+    const r: any = await rpc("getTransactionsForAddress", [addr, { transactionDetails: "signatures", sortOrder: "desc", limit: 1000 }]);
+    const sigs: any[] = Array.isArray(r) ? r : r?.data ?? [];
+    if (sigs.length >= 1000) {
+      const span = (sigs[0]?.blockTime ?? 0) - (sigs[sigs.length - 1]?.blockTime ?? 0);
+      hub = span < 3 * 86400;
+    }
+  } catch { hubs.delete(addr); return true; } // couldn't check: treat as a hub so it never counts as a link
+  hubs.set(addr, hub);
+  return hub;
+}
+
+export type Hop = { addr: string; at: number | null; name: string | null; hub: boolean };
+// Where a wallet's money came from: its funder, that funder's funder, and so on (up to `hops` steps).
+// Stops at a named exchange or a hub, since past that point the trail belongs to everyone.
+export async function originChain(w: string, hops = 3): Promise<Hop[]> {
+  const out: Hop[] = [];
+  const seen = new Set([w]);
+  let cur = w;
+  for (let i = 0; i < hops; i++) {
+    const f = (await fundersFor([cur]))[cur];
+    if (!f?.funder || seen.has(f.funder)) break;
+    const hub = f.name ? true : await isHub(f.funder);
+    out.push({ addr: f.funder, at: f.at, name: f.name, hub });
+    if (hub) break;
+    seen.add(f.funder);
+    cur = f.funder;
+  }
   return out;
 }
