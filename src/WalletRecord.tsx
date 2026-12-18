@@ -383,7 +383,9 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
         <div className="mt-3 space-y-2">
           <p className={`text-sm font-semibold ${shown.some((s) => s.strength === "strong") ? "text-red-200" : shown.length ? "text-amber-200" : "text-emerald-200"}`}>
             {shown.length
-              ? `${shown.length} possible side wallet${shown.length === 1 ? "" : "s"} across its last ${d.coinsChecked} coins.`
+              ? shown.some((s) => s.strength === "strong")
+                ? `${shown.filter((s) => s.strength === "strong").length} wallet${shown.filter((s) => s.strength === "strong").length === 1 ? "" : "s"} with a money link, ${shown.length} to look at across ${d.coinsChecked} coins.`
+                : `${shown.length} wallet${shown.length === 1 ? "" : "s"} trading alongside it across ${d.coinsChecked} coins, no money link found.`
               : `No side wallets found across its last ${d.coinsChecked} coins.`}
           </p>
           {d.coinsSold !== undefined && (
@@ -445,7 +447,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
             </div>
           )}
           {weak > 0 && <p className="text-[11px] text-zinc-500">{weak} more wallet{weak === 1 ? "" : "s"} matched on just 2 coins with nothing else linking them. Left out, too weak to mean much.</p>}
-          <p className="text-[11px] text-zinc-500">Bots that copy this wallet buy a block later and aren't counted. A match is a lead, not proof. From Helius, checked {new Date(d.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+          <p className="text-[11px] text-zinc-500">Bots that copy this wallet buy a block later and aren't counted. Red = a money link (same owner is likely). Yellow = trades alongside it but no money link, which fast bots can do too. A lead, not proof. From Helius, checked {new Date(d.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
         </div>
       )}
     </div>

@@ -185,7 +185,9 @@ async function check(w: string) {
     const shared = trail.find((h) => linkable(h) && myTrail.has(h.addr))?.addr ?? null;
     const together = c.mints.size;
     const money = fundedByMain || fundedMain || !!shared;
-    const strength = money || (together >= 3 && compared > 0 && soldFirst * 2 >= compared) ? "strong"
+    // strong = a money link, the only thing that proves the same owner. Trading together and selling first
+    // without one is "medium": fast snipers and copy bots can look like that too.
+    const strength = money ? "strong"
       : together >= 3 && (soldFirst >= 1 || c.before >= 1) ? "medium"
       : together >= 3 && soldFirst === 0 && c.before === 0 ? "copy" : "weak";
     return { w: x, together, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, fundedMain, sameFunder: !!shared, sharedOrigin: shared, trail, strength };
@@ -193,7 +195,7 @@ async function check(w: string) {
 
   const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 8, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    v: 9, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
     // older fields the app still reads
     signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
     origin: mine,
@@ -206,7 +208,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 8) out = null; // older results (shallow scan) are redone
+    if (out?.v !== 9) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
