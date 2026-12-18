@@ -98,6 +98,8 @@ export function setup() {
     )`);
     // side wallet check results, cached so a busy wallet page doesn't re-run ~20 Helius calls
     await sql.query(`CREATE TABLE IF NOT EXISTS side_checks (wallet text PRIMARY KEY, result jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
+    // launch bundle checks: a launch never changes, so these are kept for good
+    await sql.query(`CREATE TABLE IF NOT EXISTS bundle_checks (k text PRIMARY KEY, result jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now())`);
     // every coin that got a warning, kept 7 days: the daily digest reads the last 24 hours of it
     await sql.query(`CREATE TABLE IF NOT EXISTS flag_log (
       mint text PRIMARY KEY, symbol text, flags jsonb, mcap double precision, change24 double precision,
@@ -369,4 +371,16 @@ export async function saveSideCheck(wallet: string, result: unknown) {
   if (!sql) return;
   await setup();
   await sql.query(`INSERT INTO side_checks (wallet, result, at) VALUES ($1, $2, now()) ON CONFLICT (wallet) DO UPDATE SET result = $2, at = now()`, [wallet, JSON.stringify(result)]).catch(() => {});
+}
+
+export async function savedBundle(k: string): Promise<unknown | null> {
+  if (!sql) return null;
+  await setup();
+  const r: any[] = await sql.query(`SELECT result FROM bundle_checks WHERE k = $1`, [k]).catch(() => []);
+  return r[0]?.result ?? null;
+}
+export async function saveBundle(k: string, result: unknown) {
+  if (!sql) return;
+  await setup();
+  await sql.query(`INSERT INTO bundle_checks (k, result, at) VALUES ($1, $2, now()) ON CONFLICT (k) DO UPDATE SET result = $2, at = now()`, [k, JSON.stringify(result)]).catch(() => {});
 }
