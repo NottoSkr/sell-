@@ -120,7 +120,7 @@ async function findBuys(w: string) {
 async function check(w: string) {
   const { buys, sells, scan } = await findBuys(w);
   // the coins to test: most recent buys first, preferring ones it also sold (the dump pattern)
-  const coins = [...buys.values()].sort((x, y) => (sells.has(y.mint) ? 1 : 0) - (sells.has(x.mint) ? 1 : 0) || y.at - x.at).slice(0, 16);
+  const coins = [...buys.values()].sort((x, y) => (sells.has(y.mint) ? 1 : 0) - (sells.has(x.mint) ? 1 : 0) || y.at - x.at).slice(0, 24);
   const mySell = (b: Buy) => Math.min(...(sells.get(b.mint) ?? []).filter((t) => t >= b.at), Infinity);
 
   const co = new Map<string, { mints: Set<string>; before: number; same: number }>();
