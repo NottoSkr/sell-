@@ -195,7 +195,7 @@ async function check(w: string) {
 
   const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 9, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    v: 10, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
     // older fields the app still reads
     signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
     origin: mine,
@@ -208,7 +208,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 9) out = null; // older results (shallow scan) are redone
+    if (out?.v !== 10) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);

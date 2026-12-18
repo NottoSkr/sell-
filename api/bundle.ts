@@ -109,7 +109,7 @@ async function check(mint: string, extra: string[]) {
   }).sort((a, b) => b.pct - a.pct);
 
   return {
-    v: 1, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
+    v: 2, mint, at: Date.now(), createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
     buyersAtLaunch: bought.size,
     launchPct: [...bought.values()].reduce((s, b) => s + pct(b.got), 0),
     buyers: buyers.map(([w, b]) => ({ w, pct: pct(b.got), block: b.slot - slot, why: why.get(w) ?? null, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
@@ -125,7 +125,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `${mint}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 1) out = null;
+    if (out?.v !== 2) out = null; // v1 could treat Binance wallets as private links
     if (!out) {
       out = await check(mint, extra);
       if (!out) return res.status(404).json({ error: "Couldn't find that coin's launch." });
