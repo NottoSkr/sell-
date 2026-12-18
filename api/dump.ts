@@ -1,4 +1,4 @@
-// GET /api/dump?mint=<coin>&day=YYYY-MM-DD[&with=<wallet>,...] — "who dumped this coin that day, and are they linked?"
+// GET /api/dump?mint=<coin>&day=YYYY-MM-DD[&hours=12-15][&with=<wallet>,...] — "who dumped this coin that day, and are they linked?"
 // 1. Every successful transaction on the coin during that UTC day (paged, oldest first).
 // 2. Per wallet that signed: tokens sold and SOL received (the wallet's own SOL change, fees included).
 // 3. The 12 biggest sellers' money trails (up to 3 steps back), and whether each one shares a private money
@@ -44,8 +44,9 @@ function solDelta(tx: any, owner: string): number {
   return ((tx.meta?.postBalances?.[i] ?? 0) - (tx.meta?.preBalances?.[i] ?? 0)) / 1e9;
 }
 
-async function check(mint: string, day: string, extra: string[]) {
-  const from = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000), to = from + 86400 - 1;
+async function check(mint: string, day: string, extra: string[], h0: number, h1: number) {
+  const dayStart = Math.floor(Date.parse(`${day}T00:00:00Z`) / 1000);
+  const from = dayStart + h0 * 3600, to = dayStart + h1 * 3600 - 1;
   const supplyR = await rpc("getTokenSupply", [mint]).catch(() => null);
   const supply = Number(supplyR?.value?.uiAmount) || 1e9;
   const sellers = new Map<string, { sold: number; sol: number; txs: number; first: number; last: number }>();
@@ -84,7 +85,7 @@ async function check(mint: string, day: string, extra: string[]) {
   const extraTrail = new Set(extra.flatMap((w) => [w, ...(trails.get(w) ?? []).filter(linkable).map((h) => h.addr)]));
   const pct = (v: number) => (v / supply) * 100;
   return {
-    v: 1, mint, day, at: Date.now(), txRead: read, complete, sellersCount: sellers.size,
+    v: 1, mint, day, hours: [h0, h1], at: Date.now(), txRead: read, complete, sellersCount: sellers.size,
     soldTotalPct: pct([...sellers.values()].reduce((s, x) => s + x.sold, 0)),
     launchChecked: !!bundle,
     sellers: top.map(([w, s]) => {
@@ -106,11 +107,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(mint)) return res.status(400).json({ error: "Pass a coin address as ?mint=" });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Date.parse(`${day}T00:00:00Z`) + 86400000 > Date.now()) return res.status(400).json({ error: "Pass a past day as ?day=YYYY-MM-DD (UTC)" });
   const extra = String(req.query.with ?? "").split(",").map((s) => s.trim()).filter((s) => B58.test(s)).slice(0, 4);
-  const key = `dump|${mint}|${day}|${[...extra].sort().join(",")}`;
+  // optional hour window (UTC), e.g. &hours=12-15, for days too busy to read whole
+  const hm = /^(\d{1,2})-(\d{1,2})$/.exec(String(req.query.hours ?? "0-24"));
+  const h0 = hm ? Math.min(23, +hm[1]) : 0, h1 = hm ? Math.max(h0 + 1, Math.min(24, +hm[2])) : 24;
+  const key = `dump|${mint}|${day}|${h0}-${h1}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
     if (out?.v !== 1) out = null;
-    if (!out) { out = await check(mint, day, extra); if (out.complete) await saveBundle(key, out); }
+    if (!out) { out = await check(mint, day, extra, h0, h1); if (out.complete) await saveBundle(key, out); }
     res.setHeader("Cache-Control", "s-maxage=3600, stale-while-revalidate=86400");
     return res.status(200).json(out);
   } catch (e) {
