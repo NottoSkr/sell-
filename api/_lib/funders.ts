@@ -83,17 +83,25 @@ export async function fundersFor(wallets: string[]): Promise<Record<string, Fund
 // A "hub" is a wallet doing 1000+ transactions in under 3 days: exchange hot wallets, bots, routers.
 // Two wallets both funded by a hub prove nothing (thousands of people withdraw from Binance), so hubs are
 // shown but never count as a link. One signatures-only call (flat 10 Helius credits).
+// Exchange wallets we know by address. They fund huge numbers of unrelated people, so they never count as a link.
+export const EXCHANGES: Record<string, string> = {
+  "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9": "Binance 2",
+  "2ojv9BAiHUrvsm9gxDe7fJSzbNZSJcxZvf8dqmWGHG8S": "Binance 1",
+  "H8BgJgae6qhMtf7BM2JtddywSQt11WdxHHxkGLNX5hss": "Binance Cold Wallet",
+};
 const hubs = new Map<string, boolean>();
 export async function isHub(addr: string): Promise<boolean> {
+  if (EXCHANGES[addr]) return true;
   if (hubs.has(addr)) return hubs.get(addr)!;
   let hub = false;
   try {
     const r: any = await rpc("getTransactionsForAddress", [addr, { transactionDetails: "signatures", sortOrder: "desc", limit: 1000 }]);
     const sigs: any[] = Array.isArray(r) ? r : r?.data ?? [];
     if (sigs.length >= 1000) {
-      const span = (sigs[0]?.blockTime ?? 0) - (sigs[sigs.length - 1]?.blockTime ?? 0);
-      hub = span < 3 * 86400;
-    }
+      const t0 = Number(sigs[0]?.blockTime), t1 = Number(sigs[sigs.length - 1]?.blockTime);
+      // no usable times: 1000+ recent transactions is busy enough to treat as a hub
+      hub = !Number.isFinite(t0) || !Number.isFinite(t1) || !t0 || !t1 || t0 - t1 < 3 * 86400;
+    } else if (!Array.isArray(r) && !Array.isArray(r?.data)) hub = true; // unexpected answer: don't risk a false link
   } catch { hubs.delete(addr); return true; } // couldn't check: treat as a hub so it never counts as a link
   hubs.set(addr, hub);
   return hub;
@@ -109,8 +117,9 @@ export async function originChain(w: string, hops = 3): Promise<Hop[]> {
   for (let i = 0; i < hops; i++) {
     const f = (await fundersFor([cur]))[cur];
     if (!f?.funder || seen.has(f.funder)) break;
-    const hub = f.name ? true : await isHub(f.funder);
-    out.push({ addr: f.funder, at: f.at, name: f.name, hub });
+    const name = f.name ?? EXCHANGES[f.funder] ?? null;
+    const hub = name ? true : await isHub(f.funder);
+    out.push({ addr: f.funder, at: f.at, name, hub });
     if (hub) break;
     seen.add(f.funder);
     cur = f.funder;

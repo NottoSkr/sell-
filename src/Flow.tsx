@@ -1,3 +1,4 @@
+import { ev } from "./track";
 import Chart from "./Chart";
 import WName from "./WName";
 import { fmtTokens } from "./tokens";
@@ -447,7 +448,7 @@ export default function Flow({ mint, pool, onClose, onMeta }: { mint: string; po
           <div className="px-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Checks · tap to open</div>
           {launchData !== null && (
             <Fold title="Launch & dev" {...launchLine(launchData)} open={fold("launch")} onToggle={() => flip("launch")}>
-              {launchData && <LaunchBody d={launchData} />}
+              {launchData && <LaunchBody d={launchData} mint={mint} />}
             </Fold>
           )}
           {linked && (() => {
@@ -698,7 +699,7 @@ function launchLine(d: LaunchData | undefined): { line: string; tone: Tone } {
   const line = parts.join(" · ");
   return { line: line.charAt(0).toUpperCase() + line.slice(1), tone };
 }
-function LaunchBody({ d }: { d: LaunchData }) {
+function LaunchBody({ d, mint }: { d: LaunchData; mint: string }) {
   const [all, setAll] = useState(false);
   const l = d.launch, dc = d.devCoins;
   const p = (n: number | null) => (n == null ? "—" : n < 0.1 ? "<0.1%" : `${n.toFixed(n < 10 ? 1 : 0)}%`);
@@ -734,6 +735,7 @@ function LaunchBody({ d }: { d: LaunchData }) {
           )}
         </div>
       )}
+      {l && <BundleCheck mint={mint} />}
       {dc && (
         <div className="mt-3 border-t border-white/[0.06] pt-2.5">
           <p className="text-sm text-zinc-200">
@@ -862,6 +864,84 @@ function SafetyCheck({ about, offSite, onAbout, extra = [] }: { about: ReturnTyp
           {group("Heads-up", heads, "text-amber-300", "text-amber-100")}
           {group("Good", good, "text-emerald-300", "text-emerald-100")}
           {group("Info", info, "text-zinc-400", "text-zinc-200")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// "Who funded the launch buyers?" — runs only when tapped (costs Helius credits), saved for good on the server.
+// Wallets joined by money (one funded the other, or both trace to the same private wallet) form a group;
+// a group taking a big share at launch is a bundle shown by money, not timing. Exchanges never count as a link.
+type BHop = { addr: string; at: number | null; name: string | null; hub: boolean };
+type BundleData = {
+  createdAt: number; dev: string; window: number; buyersAtLaunch: number; launchPct: number;
+  buyers: { w: string; pct: number; block: number; why: string | null; group: number; trail: BHop[] }[];
+  groups: { wallets: string[]; withDev: boolean; pct: number; sources: string[] }[];
+};
+function BundleCheck({ mint }: { mint: string }) {
+  const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
+  const [d, setD] = useState<BundleData | null>(null);
+  const run = () => {
+    ev("Bundle check run", { coin: mint });
+    setState("running");
+    fetch(`/api/bundle?mint=${mint}`).then((r) => r.json()).then((j) => { if (j.error) throw new Error(j.error); setD(j); setState("done"); }).catch(() => setState("failed"));
+  };
+  const sh = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+  const p = (n: number) => (n < 0.1 ? "<0.1%" : `${n.toFixed(n < 10 ? 1 : 0)}%`);
+  const big = d?.groups.filter((g) => g.pct >= 1 || g.withDev) ?? [];
+  return (
+    <div className="mt-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-zinc-100">Bundle check</p>
+          <p className="text-[12px] text-zinc-400">Who funded the creator and the first buyers, and are they the same money?</p>
+        </div>
+        {state !== "done" && (
+          <button onClick={run} disabled={state === "running"}
+            className="shrink-0 rounded-full bg-emerald-400 px-3.5 py-1.5 text-sm font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-60">
+            {state === "running" ? "Checking…" : state === "failed" ? "Try again" : "Run check"}
+          </button>
+        )}
+      </div>
+      {state === "running" && <p className="mt-2 text-xs text-zinc-400">Tracing every launch buyer's money up to 3 steps back. Up to a minute.</p>}
+      {state === "failed" && <p className="mt-2 text-xs text-red-300">Couldn't finish the check. Try again in a minute.</p>}
+      {d && (
+        <div className="mt-2 space-y-2">
+          <p className={`text-sm font-semibold ${big.length ? "text-red-200" : "text-emerald-200"}`}>
+            {big.length
+              ? `Bundled: ${big[0].wallets.filter((w) => d.buyers.some((b) => b.w === w)).length} money-linked wallets took ${p(big[0].pct)} at launch${big[0].withDev ? ", including the creator" : ""}.`
+              : `No money links between the creator and the ${d.buyersAtLaunch} launch buyers.`}
+          </p>
+          {big.map((g, i) => (
+            <div key={i} className="rounded-lg bg-red-400/[0.07] p-2.5 ring-1 ring-inset ring-red-400/25">
+              <div className="flex flex-wrap gap-1.5">
+                {g.wallets.filter((w) => d.buyers.some((b) => b.w === w)).map((w) => {
+                  const b = d.buyers.find((x) => x.w === w)!;
+                  return (
+                    <button key={w} onClick={() => openWallet(w, w === d.dev ? "Creator" : null)}
+                      className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-zinc-100 ring-1 ring-inset ring-white/15 active:bg-white/10">
+                      {w === d.dev ? "Creator " : ""}{sh(w)} · {p(b.pct)}{b.block ? ` · +${b.block} blk` : ""} ›
+                    </button>
+                  );
+                })}
+              </div>
+              {g.sources.length > 0 && (
+                <p className="mt-1.5 text-[12px] text-zinc-300">Money traces to{" "}
+                  {g.sources.slice(0, 2).map((a, j) => (
+                    <button key={a} onClick={() => openWallet(a, null)} className="mx-0.5 rounded-md bg-white/[0.06] px-1.5 font-mono text-[11px] text-amber-200 ring-1 ring-inset ring-white/10">{sh(a)} ›</button>
+                  ))}
+                  {g.sources.length > 2 ? ` and ${g.sources.length - 2} more` : ""}
+                </p>
+              )}
+            </div>
+          ))}
+          {d.buyers.filter((b) => b.group < 0 || !big.some((g) => g.wallets.includes(b.w))).length > 0 && (
+            <p className="text-[12px] text-zinc-400">
+              Not linked: {d.buyers.filter((b) => b.group < 0 || !big.some((g) => g.wallets.includes(b.w))).map((b) => `${sh(b.w)} (${p(b.pct)})`).join(", ")}
+            </p>
+          )}
+          <p className="text-[11px] text-zinc-500">Launch = the creation block and the {d.window} blocks after it. Linked = one funded the other, or both trace to the same private wallet. Exchanges and busy hubs never count. From Helius.</p>
         </div>
       )}
     </div>
