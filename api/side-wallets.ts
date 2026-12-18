@@ -9,7 +9,7 @@
 // 3. Wallets that co-bought on 2+ different coins are suspects. For the top 6: did they sell before the main
 //    wallet did, and who funded them (the main wallet, or the same unnamed funder)?
 // Copy-trade bots react to the main wallet's buy, so they land in LATER blocks and aren't counted.
-// Costs ~10 Helius credits per call (~150-300 per check). Results are cached 6 hours.
+// Costs roughly 300-900 Helius credits per check, depending on how active the wallet is. Cached 6 hours.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { savedSideCheck, saveSideCheck } from "./_lib/db.js";
 import { originChain } from "./_lib/funders.js";
@@ -38,6 +38,21 @@ const history = async (addr: string, opts: Record<string, unknown>) => {
     maxSupportedTransactionVersion: 1, ...opts, filters: { status: "succeeded", ...(opts.filters as object ?? {}) } }]);
   return (Array.isArray(r) ? r : r?.data ?? []) as any[];
 };
+// the same, following Helius' page token back through older transactions, up to `pages` calls
+async function historyPages(addr: string, opts: Record<string, unknown>, pages: number) {
+  const all: any[] = [];
+  let token: string | null = null;
+  for (let i = 0; i < pages; i++) {
+    const r: any = await rpc("getTransactionsForAddress", [addr, { transactionDetails: "full", encoding: "jsonParsed",
+      maxSupportedTransactionVersion: 1, ...opts, filters: { status: "succeeded", ...(opts.filters as object ?? {}) },
+      ...(token ? { paginationToken: token } : {}) }]);
+    const list = (Array.isArray(r) ? r : r?.data ?? []) as any[];
+    all.push(...list);
+    token = Array.isArray(r) ? null : r?.paginationToken ?? null;
+    if (!token || list.length < 1000) break;
+  }
+  return all;
+}
 const keyOf = (k: any): string => (typeof k === "string" ? k : k?.pubkey ?? "");
 const payer = (tx: any): string => keyOf(tx?.transaction?.message?.accountKeys?.[0]);
 const when = (tx: any): number => (tx?.blockTime ?? 0) * 1000;
@@ -83,7 +98,8 @@ async function findBuys(w: string) {
   };
   const [recent, out] = await Promise.all([
     history(w, { sortOrder: "desc", limit: 1000 }),
-    history(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }).catch(() => [] as any[]),
+    // 4 pages = up to 4,000 of its own trades (a very active trader does ~1,000 a day)
+    historyPages(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }, 4).catch(() => [] as any[]),
   ]);
   recent.forEach(read); out.forEach(read);
   // coins sold, newest sale first, whose buy wasn't in what we read: find the buy directly
@@ -172,7 +188,7 @@ async function check(w: string) {
 
   const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 5, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    v: 6, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
     // older fields the app still reads
     signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
     origin: mine,
@@ -185,7 +201,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 5) out = null; // older results (shallow scan) are redone
+    if (out?.v !== 6) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
