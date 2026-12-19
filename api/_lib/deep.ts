@@ -362,10 +362,27 @@ async function finish(w: string, st: any) {
   };
 }
 
-// handouts it received, with how much SOL it then sold that coin for (from its saved history)
+// handouts it received: share of the coin's supply (from Helius' token info) and what it sold that coin for in
+// total (from its saved history). Dust under 0.5% of supply is airdrop spam and left out.
 async function giftRows(w: string, gifts: any[]) {
   if (!gifts.length) return [];
-  const rows: any[] = await sql!.query(`SELECT mint, sol FROM ${T}_coins WHERE wallet = $1 AND mint = ANY($2)`, [w, gifts.map((g) => g.mint)]);
+  const mints = [...new Set(gifts.map((g) => g.mint))];
+  const info = new Map<string, { symbol: string | null; supply: number | null }>();
+  for (let i = 0; i < mints.length; i += 500) {
+    const r: any = await rpc("getAssetBatch", { ids: mints.slice(i, i + 500), options: { showFungible: true } }).catch(() => []);
+    for (const a of (Array.isArray(r) ? r : []) as any[]) {
+      if (!a?.id) continue;
+      const t = a.token_info ?? {};
+      const supply = Number.isFinite(t.supply) && Number.isFinite(t.decimals) ? t.supply / 10 ** t.decimals : null;
+      info.set(a.id, { symbol: t.symbol ?? a.content?.metadata?.symbol ?? null, supply });
+    }
+  }
+  const rows: any[] = await sql!.query(`SELECT mint, sol FROM ${T}_coins WHERE wallet = $1 AND mint = ANY($2)`, [w, mints]);
   const sold = new Map(rows.map((r) => [r.mint, Number(r.sol)]));
-  return gifts.map((g) => ({ ...g, soldForSol: sold.get(g.mint) ?? 0 })).sort((a, b) => b.soldForSol - a.soldForSol);
+  return gifts.map((g) => {
+    const i = info.get(g.mint);
+    const pct = i?.supply ? (100 * g.amount) / i.supply : null;
+    return { ...g, symbol: i?.symbol ?? null, pct, soldForSol: sold.get(g.mint) ?? 0 };
+  }).filter((g) => g.pct != null && g.pct >= 0.5)
+    .sort((a, b) => b.soldForSol - a.soldForSol).slice(0, 15);
 }
