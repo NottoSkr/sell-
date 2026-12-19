@@ -86,6 +86,9 @@ function setupTables() {
       updated timestamptz NOT NULL DEFAULT now(), error text, lock_until timestamptz)`);
     await sql!.query(`CREATE TABLE IF NOT EXISTS ${T}_coins (wallet text NOT NULL, mint text NOT NULL, sol double precision NOT NULL DEFAULT 0,
       sells int NOT NULL DEFAULT 0, first_at bigint, last_at bigint, PRIMARY KEY (wallet, mint))`);
+    // buys too (added later): SOL spent, how many buys, first and last buy time
+    await sql!.query(`ALTER TABLE ${T}_coins ADD COLUMN IF NOT EXISTS spent double precision NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS buys int NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS buy_first bigint, ADD COLUMN IF NOT EXISTS buy_last bigint`);
     await sql!.query(`CREATE TABLE IF NOT EXISTS deep_credits (month text PRIMARY KEY, used int NOT NULL DEFAULT 0)`);
   })().catch((e) => { tables = null; throw e; });
   return tables;
@@ -152,51 +155,76 @@ export async function tick(job: Job) {
     if ((await creditsUsed()) >= MONTH_CAP) { job.status = "paused"; job.error = "Monthly credit cap reached; resumes next month"; await save(job); return job; }
     job.status = "running"; job.error = null;
 
-    // 1. history: every coin it sold, all the way back
+    // 1. history, in two passes back to its very first trade:
+    //    "out" = everything it sent out (its sells, and buys paid with wrapped SOL), then
+    //    "in"  = everything that came in that it signed for (its buys). Spam comes in too, but spam
+    //            isn't signed by the wallet, so requiring its signature keeps it out.
     if (job.phase === "history") {
-      st.read ??= 0; st.own ??= 0;
+      st.read ??= 0; st.own ??= 0; st.dir ??= "out";
       while (timeLeft()) {
         // some wallets have pages Helius can't send whole at 1,000; on a broken answer, ask for smaller pages
         st.lim ??= 1000;
         let got: { list: any[]; token: string | null };
         try {
-          got = await page(w, { sortOrder: "desc", limit: st.lim, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } },
+          got = await page(w, { sortOrder: "desc", limit: st.lim, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: st.dir } },
             ...(st.token ? { paginationToken: st.token } : {}) });
         } catch (e) {
           if (st.lim > 100 && /Bad answer|timeout|abort/i.test((e as Error).message)) { st.lim = Math.max(100, Math.floor(st.lim / 4)); continue; }
           throw e;
         }
         const { list, token } = got;
-        const agg = new Map<string, { sol: number; sells: number; first: number; last: number }>();
+        const agg = new Map<string, { sol: number; sells: number; first: number | null; last: number | null; spent: number; buys: number; bf: number | null; bl: number | null }>();
+        const blank = () => ({ sol: 0, sells: 0, first: null, last: null, spent: 0, buys: 0, bf: null, bl: null });
+        const lo = (a: number | null, b: number) => (a == null ? b : Math.min(a, b));
+        const hi = (a: number | null, b: number) => (a == null ? b : Math.max(a, b));
         for (const tx of list) {
           if (!signed(tx, w)) continue;
-          st.own++;
-          for (const [mint, d] of deltas(tx).get(w) ?? []) {
-            if (BASE.has(mint) || d >= 0) continue;
-            const s = solIn(tx, w), t = when(tx);
-            const a = agg.get(mint) ?? { sol: 0, sells: 0, first: t, last: t };
-            a.sol += Math.max(0, s); a.sells++; a.first = Math.min(a.first, t); a.last = Math.max(a.last, t);
+          const mine = [...(deltas(tx).get(w) ?? [])].filter(([m]) => !BASE.has(m));
+          const t = when(tx), s0 = solIn(tx, w);
+          // count each trade once: the "in" pass skips trades the "out" pass already saw
+          if (st.dir === "out" || !mine.some(([, d]) => d < 0)) st.own++;
+          for (const [mint, d] of mine) {
+            const a = agg.get(mint) ?? blank();
+            if (d < 0 && st.dir === "out") { a.sol += Math.max(0, s0); a.sells++; a.first = lo(a.first, t); a.last = hi(a.last, t); }
+            if (d > 0 && st.dir === "in") { a.spent += Math.max(0, -s0); a.buys++; a.bf = lo(a.bf, t); a.bl = hi(a.bl, t); }
             agg.set(mint, a);
           }
         }
         st.read += list.length;
-        if (list.length) st.oldest = when(list[list.length - 1]);
+        if (list.length) st.oldest = Math.min(st.oldest ?? Infinity, when(list[list.length - 1]));
         for (const [mint, a] of agg) {
-          await sql!.query(`INSERT INTO ${T}_coins (wallet, mint, sol, sells, first_at, last_at) VALUES ($1,$2,$3,$4,$5,$6)
+          if (!a.sells && !a.buys) continue;
+          await sql!.query(`INSERT INTO ${T}_coins (wallet, mint, sol, sells, first_at, last_at, spent, buys, buy_first, buy_last) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
             ON CONFLICT (wallet, mint) DO UPDATE SET sol = ${T}_coins.sol + $3, sells = ${T}_coins.sells + $4,
-            first_at = LEAST(${T}_coins.first_at, $5), last_at = GREATEST(${T}_coins.last_at, $6)`, [w, mint, a.sol, a.sells, a.first, a.last]);
+            first_at = LEAST(${T}_coins.first_at, $5), last_at = GREATEST(${T}_coins.last_at, $6),
+            spent = ${T}_coins.spent + $7, buys = ${T}_coins.buys + $8,
+            buy_first = LEAST(${T}_coins.buy_first, $9), buy_last = GREATEST(${T}_coins.buy_last, $10)`,
+            [w, mint, a.sol, a.sells, a.first, a.last, a.spent, a.buys, a.bf, a.bl]);
         }
         st.token = token;
-        if (!token || !list.length) { job.phase = "pick"; break; }
+        if (!token || !list.length) {
+          // Busy wallets get floods of spam coming in, so reading everything that came in could cost
+          // 50,000+ credits. Their buys are read per coin later instead. Wallets that hardly ever sell
+          // (holders) get the "in" pass, so their buys show up at all.
+          if (st.dir === "out") {
+            const sold: any[] = await sql!.query(`SELECT count(*)::int AS n FROM ${T}_coins WHERE wallet = $1 AND sells > 0`, [w]);
+            if ((sold[0]?.n ?? 0) < 50) { st.dir = "in"; st.token = null; st.lim = 1000; st.inPages = 0; await checkpoint(job, st); continue; }
+          }
+          job.phase = "pick"; break;
+        }
         if (st.lim < 1000) st.lim = Math.min(1000, st.lim * 2); // back up to full pages once past the bad spot
+        if (st.dir === "in" && ++st.inPages >= 60) { job.phase = "pick"; break; } // holders: at most 60,000 incoming
         await checkpoint(job, st);
       }
     }
 
     // 2. pick: the biggest coins of every month, so its whole history is covered
     if (job.phase === "pick" && timeLeft()) {
-      const rows: any[] = await sql!.query(`SELECT mint, sol, last_at FROM ${T}_coins WHERE wallet = $1`, [w]);
+      // size = SOL it put in or took out, whichever is bigger; month = its latest trade of the coin
+      const rows: any[] = (await sql!.query(`SELECT mint, GREATEST(sol, spent) AS sol, GREATEST(COALESCE(last_at, 0), COALESCE(buy_last, 0)) AS last_at,
+        sells FROM ${T}_coins WHERE wallet = $1`, [w])) as any[];
       st.coinsTotal = rows.length;
+      st.coinsSold = rows.filter((r) => r.sells > 0).length;
       const byMonth = new Map<string, any[]>();
       for (const r of rows) { const m = new Date(Number(r.last_at)).toISOString().slice(0, 7); byMonth.set(m, [...(byMonth.get(m) ?? []), r]); }
       const months = [...byMonth.keys()].sort();
@@ -297,7 +325,17 @@ async function finish(w: string, st: any) {
     .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 8);
   const ringRows = Object.entries(st.ring as Record<string, any>).filter(([x, e]) => x !== w && (e.m.length >= 2 || e.withMain))
     .sort((a, b) => Number(b[1].withMain) - Number(a[1].withMain) || b[1].m.length - a[1].m.length).slice(0, 8);
-  const myCoins: any[] = await sql!.query(`SELECT mint, first_at FROM ${T}_coins WHERE wallet = $1`, [w]);
+  const myCoins: any[] = await sql!.query(`SELECT mint, first_at, buy_first FROM ${T}_coins WHERE wallet = $1`, [w]);
+  // hold times: from its first buy of a coin to its first sell of it
+  const bought = (r: any) => r.buy_first != null ? Number(r.buy_first) : st.buys[r.mint]?.at ?? null;
+  const holds = myCoins.filter((r) => bought(r) != null && r.first_at != null && Number(r.first_at) >= bought(r)!)
+    .map((r) => (Number(r.first_at) - bought(r)!) / 60000).sort((a, b) => a - b);
+  const hold = holds.length ? {
+    coins: holds.length,
+    medianMin: holds[Math.floor(holds.length / 2)],
+    under5MinPct: (100 * holds.filter((h) => h < 5).length) / holds.length,
+    neverSold: myCoins.filter((r) => bought(r) != null && r.first_at == null).length,
+  } : null;
   const mySale = new Map(myCoins.map((r) => [r.mint, Number(r.first_at)]));
 
   // sold first? from each suspect's own sells of the shared coins
@@ -354,7 +392,8 @@ async function finish(w: string, st: any) {
   }
   return {
     v: 1, w, at: Date.now(), full: true,
-    coverage: { from: st.oldest ?? null, ownTrades: st.own, coinsSold: st.coinsTotal, months: st.months, coinsChecked: Object.keys(st.buys).length },
+    coverage: { from: st.oldest ?? null, ownTrades: st.own, coinsTraded: st.coinsTotal, coinsSold: st.coinsSold ?? st.coinsTotal, months: st.months, coinsChecked: Object.keys(st.buys).length },
+    hold,
     origin: mine,
     suspects: rated.sort((a, b) => ["strong", "medium", "copy", "weak"].indexOf(a.strength) - ["strong", "medium", "copy", "weak"].indexOf(b.strength) || b.together - a.together),
     gifts: await giftRows(w, st.gifts ?? []),

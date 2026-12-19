@@ -460,13 +460,15 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
 // for the owner: tap 🔒 Owner at the bottom of the card, type the DEEP_KEY set in Vercel once, and the phone
 // remembers it (coinfyi.xyz/?deepkey=<key> does the same from a browser).
 type FullSuspect = Suspect & { money: string[]; trail: Hop[] };
+type Hold = { coins: number; medianMin: number; under5MinPct: number; neverSold: number };
+const span = (m: number) => m < 1 ? `${Math.max(1, Math.round(m * 60))} seconds` : m < 60 ? `${Math.round(m)} minute${Math.round(m) === 1 ? "" : "s"}` : m < 2880 ? `${Math.round(m / 60)} hours` : `${Math.round(m / 1440)} days`;
 type Gift = { mint: string; symbol: string | null; from: string; pct: number; amount: number; at: number; soldForSol: number; sig: string | null };
 const sol = (n: number) => `${n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1)} SOL`;
 const who = (w: string) => nameOf(w) ?? `${w.slice(0, 4)}…${w.slice(-4)}`;
 type FullJob = {
   status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; error: string | null; credits: number;
   progress: { tradesRead: number; backTo: number | null; coinsChecked: number; coinsToCheck: number | null; coinsSold: number | null };
-  result: null | { at: number; coverage: { from: number | null; ownTrades: number; coinsSold: number; months: number; coinsChecked: number }; origin: Hop[]; suspects: FullSuspect[]; gifts?: Gift[] };
+  result: null | { at: number; coverage: { from: number | null; ownTrades: number; coinsTraded?: number; coinsSold: number; months: number; coinsChecked: number }; origin: Hop[]; suspects: FullSuspect[]; gifts?: Gift[]; hold?: Hold | null };
 };
 const deepKey = () => { try { return localStorage.getItem("deepKey"); } catch { return null; } };
 if (typeof window !== "undefined") {
@@ -545,7 +547,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
         return (
         <div className="mt-3 space-y-3">
           <p className={`text-sm font-semibold ${red ? "text-red-200" : medium.length ? "text-amber-200" : "text-emerald-200"}`}>
-            {res.coverage.coinsSold === 0 ? "This wallet barely trades coins, so there's nothing to check."
+            {(res.coverage.coinsTraded ?? res.coverage.coinsSold) === 0 ? "This wallet barely trades coins, so there's nothing to check."
               : red ? [gifts.length ? `Got ${gifts.length} coin${gifts.length === 1 ? "" : "s"} for free` : null, strong.length ? `${strong.length} wallet${strong.length === 1 ? "" : "s"} tied to it by money` : null].filter(Boolean).join(" and ") + "."
               : medium.length ? "No proof of insiders, but some wallets keep getting out right before it."
               : "Nothing sketchy found in its whole history."}
@@ -553,6 +555,18 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
           <p className="text-[12px] text-zinc-400">
             Read all {res.coverage.ownTrades.toLocaleString()} of its trades{res.coverage.from ? `, back to its first on ${day(res.coverage.from)}` : ""}. Looked closely at its {res.coverage.coinsChecked} biggest coins, spread over {res.coverage.months} month{res.coverage.months === 1 ? "" : "s"}.
           </p>
+
+          {res.hold && res.hold.coins >= 5 && (
+            <div className={`rounded-xl p-3 ring-1 ring-inset ${res.hold.under5MinPct >= 50 ? "bg-amber-400/[0.07] ring-amber-400/25" : "bg-white/[0.03] ring-white/[0.08]"}`}>
+              <p className="text-[13px] font-semibold text-zinc-200">⏱️ How long it holds</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-zinc-300">
+                Usually sells <b>{span(res.hold.medianMin)}</b> after buying. On <b>{Math.round(res.hold.under5MinPct)}%</b> of coins it was out within 5 minutes.
+                {res.hold.neverSold ? ` Still holding ${res.hold.neverSold} coin${res.hold.neverSold === 1 ? "" : "s"} it never sold.` : ""}
+              </p>
+              {res.hold.under5MinPct >= 50 && <p className="mt-1 text-[12px] text-zinc-400">If this wallet posts a coin, it may already be selling by the time you buy.</p>}
+              <p className="mt-1 text-[11px] text-zinc-500">From {res.hold.coins.toLocaleString()} coins where we saw both its buy and its sell.</p>
+            </div>
+          )}
 
           {gifts.length > 0 && (
             <div className="space-y-1.5">
