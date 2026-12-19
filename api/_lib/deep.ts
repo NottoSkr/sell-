@@ -382,9 +382,24 @@ async function finish(w: string, st: any) {
     }
   };
   await traceAll(earlyAll.map(([x]) => x));
+  // Side wallets often get their first SOL through an exchange, then top-ups for fees from a private wallet
+  // (Anglio's five each got 0.1888 SOL from the same one). So group by EVERY wallet that sent them SOL, not
+  // just the first.
+  const senders = new Map<string, Map<string, number>>();
+  const toRead = earlyAll.slice(0, 40).map(([x]) => x);
+  for (let i = 0; i < toRead.length; i += 4) {
+    const part = toRead.slice(i, i + 4);
+    const got = await Promise.all(part.map((x) => receivedFrom(x).catch(() => new Map<string, number>())));
+    part.forEach((x, j) => senders.set(x, got[j]));
+  }
   const byFunder = new Map<string, string[]>();
-  for (const [x] of earlyAll) for (const h of trails.get(x) ?? []) if (!h.hub && !h.name) byFunder.set(h.addr, [...new Set([...(byFunder.get(h.addr) ?? []), x])]);
-  const crews = [...byFunder].filter(([, ws]) => ws.length >= 2);
+  const addTo = (f: string, x: string) => byFunder.set(f, [...new Set([...(byFunder.get(f) ?? []), x])]);
+  for (const [x] of earlyAll) for (const h of trails.get(x) ?? []) if (!h.hub && !h.name) addTo(h.addr, x);
+  for (const [x, m] of senders) for (const f of m.keys()) if (!EXCHANGES[f]) addTo(f, x);
+  // a sender shared by 2+ early buyers counts only if it's a private wallet, not an exchange or busy hub
+  const crews: [string, string[]][] = [];
+  for (const [f, ws] of [...byFunder].filter(([, ws]) => ws.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 15))
+    if (!(await isHub(f).catch(() => true))) crews.push([f, ws]);
   const inCrew = new Set(crews.flatMap(([, ws]) => ws));
   const earlyRows = earlyAll.filter(([x], i) => i < 6 || inCrew.has(x)).slice(0, 16)
     .map(([x, e]) => [x, { m: e.m, before: e.m.length, same: 0 }] as [string, any]);
@@ -631,4 +646,19 @@ async function tellsFor(x: string, w: string): Promise<Tells> {
 export async function relink(w: string) {
   await setupTables();
   await sql!.query(`UPDATE ${T}_jobs SET status = 'running', phase = 'links', result = NULL, lock_until = NULL WHERE wallet = $1 AND status = 'done'`, [w]);
+}
+
+// who sent this wallet SOL (at least 0.01), from its newest and oldest transactions
+async function receivedFrom(x: string): Promise<Map<string, number>> {
+  const [a, b] = await Promise.all([
+    page(x, { sortOrder: "desc", limit: 1000 }).then((r) => r.list).catch(() => [] as any[]),
+    page(x, { sortOrder: "asc", limit: 300 }).then((r) => r.list).catch(() => [] as any[]),
+  ]);
+  const out = new Map<string, number>();
+  for (const tx of [...a, ...b]) for (const i of allIx(tx)) {
+    const info = i.parsed?.info;
+    if (i.program === "system" && i.parsed?.type === "transfer" && info?.destination === x && info?.source && info.source !== x && info.lamports >= 1e7)
+      out.set(info.source, (out.get(info.source) ?? 0) + info.lamports / 1e9);
+  }
+  return out;
 }
