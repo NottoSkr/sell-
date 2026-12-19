@@ -68,11 +68,11 @@ async function stableSendsOf(w: string, into: Map<string, number>) {
     if (mine.length !== 1) continue; // a swap moves two of its tokens
     const [k, d] = mine[0]; const mint = k.split("|")[1];
     if (!STABLES.has(mint) || d > -5) continue; // at least $5
-    for (const [k2, d2] of delta) { const [owner, m2] = k2.split("|"); if (m2 === mint && owner !== w && d2 > 0) into.set(owner, (into.get(owner) ?? 0) + d2 / 200); }
+    for (const [k2, d2] of delta) { const [owner, m2] = k2.split("|"); if (m2 === mint && owner !== w && d2 > 0) into.set(owner, (into.get(owner) ?? 0) + d2); }
   }
 }
 
-// where this wallet sent plain SOL (at least 0.05) or dollars, summed per address
+// where this wallet sent plain SOL (at least 0.05), summed per address
 export async function sendsOf(w: string): Promise<Map<string, number>> {
   const [newest, oldest] = await Promise.all([page(w, "desc", 1000).catch(() => []), page(w, "asc", 1000).catch(() => [])]);
   const seen = new Set<string>();
@@ -84,7 +84,6 @@ export async function sendsOf(w: string): Promise<Map<string, number>> {
     if (keyOf(tx?.transaction?.message?.accountKeys?.[0]) !== w || touchesTokens(tx, w)) continue;
     for (const t of sysTransfers(tx)) if (t.from === w && t.to && t.to !== w && t.sol >= 0.05) out.set(t.to, (out.get(t.to) ?? 0) + t.sol);
   }
-  await stableSendsOf(w, out);
   return out;
 }
 
@@ -116,7 +115,12 @@ export async function cashLinks(wallets: string[]): Promise<{ links: CashLink[];
   const sends = new Map<string, Map<string, number>>();
   for (let i = 0; i < wallets.length; i += 4) {
     const part = wallets.slice(i, i + 4);
-    const got = await Promise.all(part.map((w) => sendsOf(w).catch(() => new Map<string, number>())));
+    // where it sends SOL, plus where it sends dollars (amounts aren't compared, only the addresses)
+    const got = await Promise.all(part.map(async (w) => {
+      const m = await sendsOf(w).catch(() => new Map<string, number>());
+      await stableSendsOf(w, m).catch(() => null);
+      return m;
+    }));
     part.forEach((w, j) => sends.set(w, got[j]));
   }
   const links: CashLink[] = [];
