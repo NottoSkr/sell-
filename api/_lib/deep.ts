@@ -425,3 +425,14 @@ async function giftRows(w: string, gifts: any[]) {
   }).filter((g) => g.pct != null && g.pct >= 0.5)
     .sort((a, b) => b.pct - a.pct).slice(0, 15);
 }
+
+// preview-only: what the wallet's latest transactions look like (who signed, whose tokens moved)
+export async function peek(w: string) {
+  const { list } = await page(w, { sortOrder: "desc", limit: 25 });
+  return list.map((tx) => ({
+    sig: tx.transaction?.signatures?.[0]?.slice(0, 12), at: new Date(when(tx)).toISOString(),
+    signers: signersOf(tx).map((x) => x.slice(0, 6)), signedByW: signed(tx, w), solW: +solIn(tx, w).toFixed(4),
+    moved: [...deltas(tx)].map(([o, m]) => `${o.slice(0, 6)}:${[...m].map(([mint, d]) => `${mint.slice(0, 4)}${d > 0 ? "+" : ""}${+d.toFixed(2)}`).join(",")}`),
+    programs: [...new Set((tx.transaction?.message?.instructions ?? []).map((i: any) => (i.programId ?? "").slice(0, 6)))],
+  }));
+}
