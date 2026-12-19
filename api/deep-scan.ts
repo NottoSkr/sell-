@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Paste a Solana wallet address." });
   if (req.query.holds && process.env.VERCEL_ENV !== "production") return res.status(200).json(await holdings(w));
-  if (req.query.peek && process.env.VERCEL_ENV !== "production") return res.status(200).json(await peek(w));
+  if (req.query.peek && process.env.VERCEL_ENV !== "production") return res.status(200).json(await peek(w, req.query.mint ? String(req.query.mint) : undefined));
   if (!sql) return res.status(503).json({ error: "Database not connected." });
   // previews can be driven from a plain link for testing: ?start=1 starts, ?step=1 runs one step
   const preview = process.env.VERCEL_ENV !== "production";
