@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/digest",
       "schedule": "43 21 * * *"
+    },
+    {
+      "path": "/api/cron/deep",
+      "schedule": "* * * * *"
     }
   ],
   "rewrites": [

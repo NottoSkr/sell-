@@ -1,0 +1,314 @@
+// Full-history wallet scan ("deep scan"): from a wallet's very first trade to today, run in the background.
+// One scan is far too big for one request, so it runs in steps ("ticks", up to ~4 minutes each) driven by a
+// once-a-minute cron, saving its progress in the database after every step. Phases:
+//   1. history — every coin the wallet ever sold, read from tokens it sent OUT (spam only comes in), newest
+//      to oldest, paging all the way back to its first trade. Per coin: SOL received, sell count, first/last sale.
+//   2. pick    — the coins worth checking across its WHOLE life: the biggest by SOL in every month, so old
+//      months count as much as this week. Up to PICK_MAX coins.
+//   3. coins   — for each picked coin: its buy, who bought in the same block or the one before, who passed the
+//      coin to each other for free in the ~2 minutes before (handoffs), and who sold right after its buy.
+//   4. links   — wallets that keep showing up: did they sell first, where did their money come from (3 steps,
+//      exchanges never count), do they send SOL to each other or cash out to the same deposit address.
+// Costs Helius credits; every scan step adds to a monthly ledger and stops at MONTH_CAP so the free checks
+// everyone uses always have room left.
+import { sql } from "./db.js";
+import { originChain, type Hop } from "./funders.js";
+import { cashLinks } from "./cashout.js";
+
+export const MONTH_CAP = 500_000;   // Helius credits deep scans may use per month (Free plan has 1,000,000)
+const PICK_MAX = 240;               // coins checked per wallet, spread across its whole history
+const TICK_MS = 230_000;            // stop a step after ~4 minutes so it saves before the 5-minute limit
+
+const BASE = new Set([
+  "So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB",
+]);
+
+// ---------- Helius, with a running credit count ----------
+let spent = 0;
+async function rpc(method: string, params: unknown) {
+  const key = process.env.HELIUS_API_KEY;
+  if (!key) throw new Error("HELIUS_API_KEY is not set");
+  for (let tryNo = 0; ; tryNo++) {
+    const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(25000),
+    });
+    const j: any = r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
+    const busy = r.status === 429 || j.error?.code === 429 || j.error?.code === -32429;
+    if (busy && tryNo < 5) { await new Promise((ok) => setTimeout(ok, 800 * 2 ** tryNo + Math.random() * 400)); continue; }
+    if (j.error) throw new Error(j.error.message ?? "RPC error");
+    // getTransactionsForAddress: 10 credits per 100 full transactions (10 minimum), 10 flat for signatures
+    const n = Array.isArray(j.result) ? j.result.length : j.result?.data?.length ?? 0;
+    spent += method === "getTransactionsForAddress" ? Math.max(10, Math.ceil(n / 100) * 10) : 1;
+    return j.result;
+  }
+}
+async function page(addr: string, opts: Record<string, unknown>) {
+  const r: any = await rpc("getTransactionsForAddress", [addr, { transactionDetails: "full", encoding: "jsonParsed",
+    maxSupportedTransactionVersion: 1, ...opts, filters: { status: "succeeded", ...(opts.filters as object ?? {}) } }]);
+  return { list: (Array.isArray(r) ? r : r?.data ?? []) as any[], token: (Array.isArray(r) ? null : r?.paginationToken ?? null) as string | null };
+}
+const keyOf = (k: any): string => (typeof k === "string" ? k : k?.pubkey ?? "");
+const payer = (tx: any): string => keyOf(tx?.transaction?.message?.accountKeys?.[0]);
+const when = (tx: any): number => (tx?.blockTime ?? 0) * 1000;
+const signersOf = (tx: any): string[] => (tx?.transaction?.message?.accountKeys ?? []).filter((k: any) => typeof k === "object" && k?.signer).map((k: any) => k.pubkey);
+function deltas(tx: any): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  const amt = (b: any) => Number(b?.uiTokenAmount?.uiAmountString ?? b?.uiTokenAmount?.uiAmount ?? 0) || 0;
+  const pre = new Map<number, { mint: string; owner: string; v: number }>();
+  for (const b of tx?.meta?.preTokenBalances ?? []) if (b.owner) pre.set(b.accountIndex, { mint: b.mint, owner: b.owner, v: amt(b) });
+  const add = (o: string, m: string, d: number) => { if (!d) return; const x = out.get(o) ?? new Map(); x.set(m, (x.get(m) ?? 0) + d); out.set(o, x); };
+  const seen = new Set<number>();
+  for (const b of tx?.meta?.postTokenBalances ?? []) { if (!b.owner) continue; seen.add(b.accountIndex); add(b.owner, b.mint, amt(b) - (pre.get(b.accountIndex)?.v ?? 0)); }
+  for (const [i, p] of pre) if (!seen.has(i)) add(p.owner, p.mint, -p.v);
+  return out;
+}
+const solIn = (tx: any, x: string) => {
+  const keys = (tx?.transaction?.message?.accountKeys ?? []).map(keyOf);
+  const i = keys.indexOf(x);
+  return i < 0 ? 0 : ((tx.meta?.postBalances?.[i] ?? 0) - (tx.meta?.preBalances?.[i] ?? 0)) / 1e9;
+};
+
+// ---------- storage ----------
+let tables: Promise<unknown> | null = null;
+function setupTables() {
+  if (!sql) throw new Error("Database not connected");
+  tables ??= (async () => {
+    await sql!.query(`CREATE TABLE IF NOT EXISTS deep_jobs (wallet text PRIMARY KEY, status text NOT NULL, phase text NOT NULL,
+      state jsonb NOT NULL DEFAULT '{}', result jsonb, credits int NOT NULL DEFAULT 0, started timestamptz NOT NULL DEFAULT now(),
+      updated timestamptz NOT NULL DEFAULT now(), error text, lock_until timestamptz)`);
+    await sql!.query(`CREATE TABLE IF NOT EXISTS deep_coins (wallet text NOT NULL, mint text NOT NULL, sol double precision NOT NULL DEFAULT 0,
+      sells int NOT NULL DEFAULT 0, first_at bigint, last_at bigint, PRIMARY KEY (wallet, mint))`);
+    await sql!.query(`CREATE TABLE IF NOT EXISTS deep_credits (month text PRIMARY KEY, used int NOT NULL DEFAULT 0)`);
+  })().catch((e) => { tables = null; throw e; });
+  return tables;
+}
+const month = () => new Date().toISOString().slice(0, 7);
+export async function creditsUsed(): Promise<number> {
+  await setupTables();
+  const r: any[] = await sql!.query(`SELECT used FROM deep_credits WHERE month = $1`, [month()]);
+  return r[0]?.used ?? 0;
+}
+async function addCredits(n: number) {
+  await sql!.query(`INSERT INTO deep_credits (month, used) VALUES ($1, $2) ON CONFLICT (month) DO UPDATE SET used = deep_credits.used + $2`, [month(), n]);
+}
+
+export type Job = { wallet: string; status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; state: any; result: any; credits: number; started: string; updated: string; error: string | null };
+export async function getJob(w: string): Promise<Job | null> {
+  await setupTables();
+  const r: any[] = await sql!.query(`SELECT * FROM deep_jobs WHERE wallet = $1`, [w]);
+  return r[0] ?? null;
+}
+export async function startJob(w: string) {
+  await setupTables();
+  // new scan, or a fresh one over a finished/failed scan; a scan already going is left alone
+  const r: any[] = await sql!.query(`INSERT INTO deep_jobs (wallet, status, phase, state) VALUES ($1, 'queued', 'history', '{}')
+    ON CONFLICT (wallet) DO UPDATE SET status = 'queued', phase = 'history', state = '{}', result = NULL, error = NULL,
+      credits = 0, started = now(), updated = now(), lock_until = NULL
+    WHERE deep_jobs.status IN ('done', 'failed') RETURNING wallet`, [w]);
+  if (r.length) await sql!.query(`DELETE FROM deep_coins WHERE wallet = $1`, [w]);
+  return getJob(w);
+}
+async function save(job: Job) {
+  await sql!.query(`UPDATE deep_jobs SET status = $2, phase = $3, state = $4, result = $5, credits = credits + $6, updated = now(), error = $7, lock_until = NULL WHERE wallet = $1`,
+    [job.wallet, job.status, job.phase, JSON.stringify(job.state), job.result ? JSON.stringify(job.result) : null, spent, job.error]);
+  await addCredits(spent);
+  spent = 0;
+}
+// the next job to work on: one running or queued, oldest update first. Claimed with a 5-minute lock so two
+// cron runs never work the same wallet at once (the lock is cleared when the step saves).
+export async function nextJob(): Promise<Job | null> {
+  await setupTables();
+  const r: any[] = await sql!.query(`UPDATE deep_jobs SET lock_until = now() + interval '290 seconds'
+    WHERE wallet = (SELECT wallet FROM deep_jobs WHERE status IN ('running', 'queued', 'paused') AND (lock_until IS NULL OR lock_until < now())
+      ORDER BY updated ASC LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING *`);
+  return r[0] ?? null;
+}
+
+// ---------- the scan ----------
+export async function tick(job: Job) {
+  const t0 = Date.now();
+  const timeLeft = () => Date.now() - t0 < TICK_MS;
+  const w = job.wallet;
+  const st = job.state ?? {};
+  spent = 0;
+  try {
+    if ((await creditsUsed()) >= MONTH_CAP) { job.status = "paused"; job.error = "Monthly credit cap reached; resumes next month"; await save(job); return job; }
+    job.status = "running"; job.error = null;
+
+    // 1. history: every coin it sold, all the way back
+    if (job.phase === "history") {
+      st.read ??= 0; st.own ??= 0;
+      while (timeLeft()) {
+        const { list, token } = await page(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } },
+          ...(st.token ? { paginationToken: st.token } : {}) });
+        const agg = new Map<string, { sol: number; sells: number; first: number; last: number }>();
+        for (const tx of list) {
+          if (payer(tx) !== w) continue;
+          st.own++;
+          for (const [mint, d] of deltas(tx).get(w) ?? []) {
+            if (BASE.has(mint) || d >= 0) continue;
+            const s = solIn(tx, w), t = when(tx);
+            const a = agg.get(mint) ?? { sol: 0, sells: 0, first: t, last: t };
+            a.sol += Math.max(0, s); a.sells++; a.first = Math.min(a.first, t); a.last = Math.max(a.last, t);
+            agg.set(mint, a);
+          }
+        }
+        st.read += list.length;
+        if (list.length) st.oldest = when(list[list.length - 1]);
+        for (const [mint, a] of agg) {
+          await sql!.query(`INSERT INTO deep_coins (wallet, mint, sol, sells, first_at, last_at) VALUES ($1,$2,$3,$4,$5,$6)
+            ON CONFLICT (wallet, mint) DO UPDATE SET sol = deep_coins.sol + $3, sells = deep_coins.sells + $4,
+            first_at = LEAST(deep_coins.first_at, $5), last_at = GREATEST(deep_coins.last_at, $6)`, [w, mint, a.sol, a.sells, a.first, a.last]);
+        }
+        st.token = token;
+        if (!token || list.length < 1000) { job.phase = "pick"; break; }
+      }
+    }
+
+    // 2. pick: the biggest coins of every month, so its whole history is covered
+    if (job.phase === "pick" && timeLeft()) {
+      const rows: any[] = await sql!.query(`SELECT mint, sol, last_at FROM deep_coins WHERE wallet = $1`, [w]);
+      st.coinsTotal = rows.length;
+      const byMonth = new Map<string, any[]>();
+      for (const r of rows) { const m = new Date(Number(r.last_at)).toISOString().slice(0, 7); byMonth.set(m, [...(byMonth.get(m) ?? []), r]); }
+      const months = [...byMonth.keys()].sort();
+      const per = Math.max(4, Math.floor(PICK_MAX / Math.max(1, months.length)));
+      const picked: string[] = [];
+      for (const m of months) picked.push(...byMonth.get(m)!.sort((a, b) => b.sol - a.sol).slice(0, per).map((r) => r.mint));
+      st.picked = picked.slice(0, PICK_MAX);
+      st.months = months.length;
+      st.idx = 0; st.co = {}; st.ring = {}; st.buys = {};
+      job.phase = "coins";
+    }
+
+    // 3. coins: buy, co-buyers, handoffs, sells right after
+    if (job.phase === "coins") {
+      while (timeLeft() && st.idx < st.picked.length) {
+        const batch = st.picked.slice(st.idx, st.idx + 3);
+        await Promise.all(batch.map((mint: string) => checkCoin(w, mint, st).catch(() => null)));
+        st.idx += batch.length;
+      }
+      if (st.idx >= st.picked.length) job.phase = "links";
+    }
+
+    // 4. links: who keeps showing up, and is there money between them
+    if (job.phase === "links" && timeLeft()) {
+      job.result = await finish(w, st);
+      job.phase = "done"; job.status = "done";
+    }
+    st.fails = 0;
+    job.state = st;
+    await save(job);
+  } catch (e) {
+    job.state = st;
+    job.error = (e as Error).message;
+    // a hiccup (timeout, busy) just retries next minute; only give up after many in a row
+    st.fails = (st.fails ?? 0) + 1;
+    if (st.fails >= 8) job.status = "failed";
+    await save(job).catch(() => {});
+  }
+  return job;
+}
+
+async function checkCoin(w: string, mint: string, st: any) {
+  // its first buy of this coin (first time the coin came in to it)
+  const first = await page(w, { sortOrder: "asc", limit: 5, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "in", mint } } });
+  const buyTx = first.list.find((tx) => (deltas(tx).get(w)?.get(mint) ?? 0) > 0);
+  if (!buyTx) return;
+  const slot = buyTx.slot as number;
+  st.buys[mint] = { slot, at: when(buyTx) };
+  const [exact, wide] = await Promise.all([
+    page(mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: slot - 1, lte: slot } } }).then((r) => r.list).catch(() => [] as any[]),
+    page(mint, { sortOrder: "desc", limit: 1000, filters: { slot: { gte: slot - 300, lte: slot + 150 } } }).then((r) => r.list).catch(() => [] as any[]),
+  ]);
+  // co-buyers: bought in the same block or the one before (not bots that bought and sold around it)
+  const got = new Map<string, number>(); const flipped = new Set<string>();
+  for (const tx of exact) {
+    const p = payer(tx); if (!p || p === w) continue;
+    const d = deltas(tx).get(p)?.get(mint) ?? 0;
+    if (d > 0 && !got.has(p)) got.set(p, tx.slot);
+    if (d < 0) flipped.add(p);
+  }
+  for (const [p, s] of got) {
+    if (flipped.has(p)) continue;
+    const c = st.co[p] ?? { m: [], before: 0, same: 0 };
+    if (!c.m.includes(mint)) c.m.push(mint);
+    if (s < slot) c.before++; else c.same++;
+    st.co[p] = c;
+  }
+  // handoffs before its buy, and receivers selling right after it
+  const receivers = new Set<string>();
+  const ringAdd = (x: string, k: "gave" | "got" | "soldAfter", withMain = false) => {
+    const e = st.ring[x] ?? { m: [], gave: 0, got: 0, soldAfter: 0, withMain: false };
+    if (!e.m.includes(mint)) e.m.push(mint);
+    e[k]++; e.withMain ||= withMain; st.ring[x] = e;
+  };
+  for (const tx of [...wide].sort((a, b) => a.slot - b.slot)) {
+    const signers = signersOf(tx); const d = deltas(tx);
+    if (tx.slot <= slot) for (const g of signers) {
+      if ((d.get(g)?.get(mint) ?? 0) >= 0 || solIn(tx, g) > 0.001) continue;
+      for (const [to, m] of d) if (to !== g && (m.get(mint) ?? 0) > 0 && solIn(tx, to) <= 0.001) { ringAdd(g, "gave", to === w); ringAdd(to, "got", g === w); receivers.add(to); }
+    }
+    if (tx.slot >= slot) for (const x of signers) if (receivers.has(x) && (d.get(x)?.get(mint) ?? 0) < 0 && solIn(tx, x) > 0.001) ringAdd(x, "soldAfter");
+  }
+}
+
+async function finish(w: string, st: any) {
+  const coRows = Object.entries(st.co as Record<string, any>).filter(([, c]) => c.m.length >= 3)
+    .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 8);
+  const ringRows = Object.entries(st.ring as Record<string, any>).filter(([x, e]) => x !== w && (e.m.length >= 2 || e.withMain))
+    .sort((a, b) => Number(b[1].withMain) - Number(a[1].withMain) || b[1].m.length - a[1].m.length).slice(0, 8);
+  const myCoins: any[] = await sql!.query(`SELECT mint, first_at FROM deep_coins WHERE wallet = $1`, [w]);
+  const mySale = new Map(myCoins.map((r) => [r.mint, Number(r.first_at)]));
+
+  // sold first? from each suspect's own sells of the shared coins
+  const suspects = [];
+  for (const [x, c] of coRows) {
+    let soldFirst = 0, compared = 0;
+    for (const mint of c.m.slice(0, 12)) {
+      const b = st.buys[mint]; if (!b) continue;
+      const theirs = await page(x, { sortOrder: "asc", limit: 20, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out", mint } } }).then((r) => r.list).catch(() => [] as any[]);
+      const t1 = theirs.filter((tx) => payer(tx) === x && solIn(tx, x) > 0.001).map(when).filter((t) => t >= b.at).sort((a, b2) => a - b2)[0] ?? Infinity;
+      const m1 = mySale.get(mint) ?? Infinity;
+      if (t1 === Infinity && m1 === Infinity) continue;
+      compared++; if (t1 < m1) soldFirst++;
+    }
+    suspects.push({ w: x, together: c.m.length, before: c.before, sameBlock: c.same, soldFirst, compared });
+  }
+  // money: funding trails (exchanges never count), SOL between them, shared deposit addresses
+  const people = [...new Set([w, ...suspects.slice(0, 5).map((s) => s.w), ...ringRows.slice(0, 4).map(([x]) => x)])];
+  const trails = new Map<string, Hop[]>();
+  for (let i = 0; i < people.length; i += 3) {
+    const part = people.slice(i, i + 3);
+    const got = await Promise.all(part.map((x) => originChain(x).catch(() => [] as Hop[])));
+    part.forEach((x, j) => trails.set(x, got[j]));
+  }
+  const linkable = (h: Hop) => !h.hub && !h.name;
+  const mine = trails.get(w) ?? [];
+  const myTrail = new Set(mine.filter(linkable).map((h) => h.addr));
+  const cash = await cashLinks(people).catch(() => null);
+  const moneyWith = (x: string) => {
+    const why: string[] = [];
+    const t = trails.get(x) ?? [];
+    if (t.some((h) => h.addr === w)) why.push("funded by this wallet");
+    if (mine.some((h) => h.addr === x)) why.push("funded this wallet");
+    const shared = t.find((h) => linkable(h) && myTrail.has(h.addr)); if (shared) why.push(`same money source ${shared.addr.slice(0, 4)}…`);
+    for (const l of cash?.links ?? []) if ((l.a === x && l.b === w) || (l.b === x && l.a === w)) why.push(l.direct ? "sent SOL to each other" : l.deposit ? "same deposit address" : "sent SOL to the same private wallet");
+    return why;
+  };
+  const rated = suspects.map((s) => {
+    const money = moneyWith(s.w);
+    const strength = money.length ? "strong" : s.together >= 3 && (s.soldFirst >= 1 || s.before >= 1) ? "medium" : s.soldFirst === 0 && s.before === 0 ? "copy" : "weak";
+    return { ...s, money, strength, trail: trails.get(s.w) ?? [] };
+  });
+  return {
+    v: 1, w, at: Date.now(), full: true,
+    coverage: { from: st.oldest ?? null, ownTrades: st.own, coinsSold: st.coinsTotal, months: st.months, coinsChecked: Object.keys(st.buys).length },
+    origin: mine,
+    suspects: rated.sort((a, b) => ["strong", "medium", "copy", "weak"].indexOf(a.strength) - ["strong", "medium", "copy", "weak"].indexOf(b.strength) || b.together - a.together),
+    ring: ringRows.map(([x, e]) => ({ w: x, coins: e.m.length, gave: e.gave, got: e.got, soldAfter: e.soldAfter, withMain: e.withMain, money: moneyWith(x) })),
+  };
+}
