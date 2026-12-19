@@ -27,6 +27,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const hits: any = {};
     for (const [k, bag] of [["sameBlock", st.co], ["early", st.early], ["ring", st.ring]] as const)
       for (const [x, v] of Object.entries((bag ?? {}) as Record<string, any>)) if (pre.some((p) => x.startsWith(p))) hits[x] = { ...(hits[x] ?? {}), [k]: v.m?.length ?? v };
+    const { originChain } = await import("./_lib/funders.js");
+    const { isHub } = await import("./_lib/funders.js");
+    for (const x of Object.keys(hits)) hits[x].trail = (await originChain(x).catch(() => [])).map((h: any) => `${h.addr.slice(0, 6)}${h.hub ? "(hub)" : ""}${h.name ? `(${h.name})` : ""}`), hits[x].busy = await isHub(x).catch(() => "err");
     return res.status(200).json({ hits, earlyWallets: Object.keys(st.early ?? {}).length, coWallets: Object.keys(st.co ?? {}).length });
   }
   if (req.query.peek && process.env.VERCEL_ENV !== "production") return res.status(200).json(await peek(w, req.query.mint ? String(req.query.mint) : undefined));
