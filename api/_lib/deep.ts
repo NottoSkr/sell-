@@ -359,8 +359,25 @@ async function finish(w: string, st: any) {
   const coRows = Object.entries(st.co as Record<string, any>).filter(([, c]) => c.m.length >= 3)
     .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 8);
   // early buyers on 3+ of its coins join the list (not already there as same-block buyers)
-  const earlyRows = Object.entries((st.early ?? {}) as Record<string, any>).filter(([x, e]) => e.m.length >= 3 && !coRows.some(([y]) => y === x))
-    .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 6)
+  // Early buyers are crowded by sniper bots, so look wider: trace where the top 30 got their money (cheap), and
+  // bring in any that share a private funder with another early buyer (a crew set up together), plus the top 6.
+  const earlyAll = Object.entries((st.early ?? {}) as Record<string, any>).filter(([x, e]) => e.m.length >= 3 && !coRows.some(([y]) => y === x))
+    .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 30);
+  const trails = new Map<string, Hop[]>();
+  const traceAll = async (list: string[]) => {
+    const todo = list.filter((x) => !trails.has(x));
+    for (let i = 0; i < todo.length; i += 3) {
+      const part = todo.slice(i, i + 3);
+      const got = await Promise.all(part.map((x) => originChain(x).catch(() => [] as Hop[])));
+      part.forEach((x, j) => trails.set(x, got[j]));
+    }
+  };
+  await traceAll(earlyAll.map(([x]) => x));
+  const byFunder = new Map<string, string[]>();
+  for (const [x] of earlyAll) for (const h of trails.get(x) ?? []) if (!h.hub && !h.name) byFunder.set(h.addr, [...new Set([...(byFunder.get(h.addr) ?? []), x])]);
+  const crews = [...byFunder].filter(([, ws]) => ws.length >= 2);
+  const inCrew = new Set(crews.flatMap(([, ws]) => ws));
+  const earlyRows = earlyAll.filter(([x], i) => i < 6 || inCrew.has(x)).slice(0, 16)
     .map(([x, e]) => [x, { m: e.m, before: e.m.length, same: 0 }] as [string, any]);
   coRows.push(...earlyRows);
   const ringRows = Object.entries(st.ring as Record<string, any>).filter(([x, e]) => x !== w && (e.m.length >= 2 || e.withMain))
@@ -410,12 +427,7 @@ async function finish(w: string, st: any) {
 
   // money: funding trails (exchanges never count), SOL between them, shared deposit addresses
   const people = [...new Set([w, ...suspects.map((s) => s.w), ...ringRows.slice(0, 4).map(([x]) => x)])];
-  const trails = new Map<string, Hop[]>();
-  for (let i = 0; i < people.length; i += 3) {
-    const part = people.slice(i, i + 3);
-    const got = await Promise.all(part.map((x) => originChain(x).catch(() => [] as Hop[])));
-    part.forEach((x, j) => trails.set(x, got[j]));
-  }
+  await traceAll(people);
   const linkable = (h: Hop) => !h.hub && !h.name;
   const mine = trails.get(w) ?? [];
   const myTrail = new Set(mine.filter(linkable).map((h) => h.addr));
@@ -450,6 +462,8 @@ async function finish(w: string, st: any) {
     const a = mine[0], b = (trails.get(x) ?? [])[0];
     if (a?.name && b?.name && a.name === b.name && a.at && b.at && Math.abs(a.at - b.at) <= 10 * 60_000)
       why.push(`both first funded from ${a.name}, ${Math.max(1, Math.round(Math.abs(a.at - b.at) / 60_000))} min apart`);
+    const crew = crews.find(([, ws]) => ws.includes(x));
+    if (crew) why.push(`funded from the same private wallet (${crew[0].slice(0, 4)}…) as ${crew[1].length - 1} other wallet${crew[1].length === 2 ? "" : "s"} that also buy before it`);
     // paying to open someone's token account also happens when you send a stranger tokens, so it's a pattern only
     if (tells.get(x)?.opened) why.push("this wallet paid to open one of its token accounts");
     const t = tells.get(x)?.tip;
@@ -469,8 +483,10 @@ async function finish(w: string, st: any) {
     if (s.strength === "strong") continue;
     const via = s.trail.find((h: Hop) => linkable(h) && tied.has(h.addr));
     const back = [...tied].find((t) => (trails.get(t) ?? []).some((h) => h.addr === s.w));
+    const sib = [...tied].find((t) => (trails.get(t) ?? []).some((h) => linkable(h) && s.trail.some((g: Hop) => g.addr === h.addr)));
     if (via) s.money = [`funded by ${via.addr.slice(0, 4)}…, which is tied to this wallet`];
     else if (back) s.money = [`funded ${back.slice(0, 4)}…, which is tied to this wallet`];
+    else if (sib) s.money = [`same private funder as ${sib.slice(0, 4)}…, which is tied to this wallet`];
     if (s.money.length) s.strength = "strong";
   }
   return {
@@ -600,4 +616,10 @@ async function tellsFor(x: string, w: string): Promise<Tells> {
     }
   }
   return out;
+}
+
+// preview-only: redo just the last step of a finished scan (after changing how it judges wallets)
+export async function relink(w: string) {
+  await setupTables();
+  await sql!.query(`UPDATE ${T}_jobs SET status = 'running', phase = 'links', result = NULL, lock_until = NULL WHERE wallet = $1 AND status = 'done'`, [w]);
 }
