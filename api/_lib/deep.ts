@@ -305,7 +305,7 @@ async function finish(w: string, st: any) {
     suspects.push({ w: x, together: c.m.length, before: c.before, sameBlock: c.same, soldFirst, compared });
   }
   // money: funding trails (exchanges never count), SOL between them, shared deposit addresses
-  const people = [...new Set([w, ...suspects.slice(0, 5).map((s) => s.w), ...ringRows.slice(0, 4).map(([x]) => x)])];
+  const people = [...new Set([w, ...suspects.map((s) => s.w), ...ringRows.slice(0, 4).map(([x]) => x)])];
   const trails = new Map<string, Hop[]>();
   for (let i = 0; i < people.length; i += 3) {
     const part = people.slice(i, i + 3);
