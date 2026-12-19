@@ -543,7 +543,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
       {res && job?.status === "done" && (() => {
         const gifts = [...(res.gifts ?? [])].sort((a, b) => b.pct - a.pct);
         const medium = shown.filter((s) => s.strength === "medium");
-        const red = gifts.length + strong.length;
+        const red = gifts.filter((g) => g.soldForSol > 0).length + strong.length;
         return (
         <div className="mt-3 space-y-3">
           <p className={`text-sm font-semibold ${red ? "text-red-200" : medium.length ? "text-amber-200" : "text-emerald-200"}`}>
