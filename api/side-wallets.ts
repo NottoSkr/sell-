@@ -13,8 +13,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { savedSideCheck, saveSideCheck } from "./_lib/db.js";
 import { originChain } from "./_lib/funders.js";
+import { cashLinks } from "./_lib/cashout.js";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 // base currencies: getting these isn't "buying a coin"
 const BASE = new Set([
@@ -129,12 +130,44 @@ async function check(w: string) {
   const mySell = (b: Buy) => Math.min(...(sells.get(b.mint) ?? []).filter((t) => t >= b.at), Infinity);
 
   const co = new Map<string, { mints: Set<string>; before: number; same: number }>();
+  // token handoffs (Bubblemaps' Cupsey pattern): wallets that buy a coin and SEND it to other wallets for free,
+  // and the wallets that receive it, in the ~2 minutes before this wallet's buy; then whether receivers sold
+  // into the minute after its buy. A handoff can't happen between strangers.
+  const ring = new Map<string, { coins: Set<string>; gave: number; got: number; soldAfter: number; withMain: boolean }>();
+  const ringAdd = (x: string, mint: string, k: "gave" | "got" | "soldAfter", withMain = false) => {
+    const e = ring.get(x) ?? { coins: new Set<string>(), gave: 0, got: 0, soldAfter: 0, withMain: false };
+    e.coins.add(mint); e[k]++; e.withMain ||= withMain; ring.set(x, e);
+  };
+  const solIn = (tx: any, x: string) => {
+    const keys = (tx?.transaction?.message?.accountKeys ?? []).map((k: any) => (typeof k === "string" ? k : k?.pubkey));
+    const i = keys.indexOf(x);
+    return i < 0 ? 0 : ((tx.meta?.postBalances?.[i] ?? 0) - (tx.meta?.preBalances?.[i] ?? 0)) / 1e9;
+  };
   let checked = 0;
   for (let i = 0; i < coins.length; i += 3) {
     await Promise.all(coins.slice(i, i + 3).map(async (b) => {
-      const list = await history(b.mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: b.slot - 1, lte: b.slot } } }).catch(() => null);
+      // two reads: the exact buy blocks (co-buyers), and ~2 minutes before to ~1 minute after (handoffs, sells)
+      const [list, wide] = await Promise.all([
+        history(b.mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: b.slot - 1, lte: b.slot } } }).catch(() => null),
+        history(b.mint, { sortOrder: "desc", limit: 1000, filters: { slot: { gte: b.slot - 300, lte: b.slot + 150 } } }).catch(() => [] as any[]),
+      ]);
       if (!list) return;
       checked++;
+      const receivers = new Set<string>();
+      for (const tx of [...wide].sort((x, y) => x.slot - y.slot)) {
+        const signers: string[] = (tx?.transaction?.message?.accountKeys ?? []).filter((k: any) => typeof k === "object" && k?.signer).map((k: any) => k.pubkey);
+        const d = deltas(tx);
+        for (const g of signers) {
+          const out = d.get(g)?.get(b.mint) ?? 0;
+          if (out >= 0 || solIn(tx, g) > 0.001) continue; // not sending, or got paid (a sale)
+          for (const [to, m] of d) if (to !== g && (m.get(b.mint) ?? 0) > 0 && solIn(tx, to) <= 0.001) {
+            if (tx.slot > b.slot) continue; // only handoffs before the buy count as the setup
+            ringAdd(g, b.mint, "gave", to === w); ringAdd(to, b.mint, "got", g === w); receivers.add(to);
+          }
+        }
+        // a receiver selling (getting SOL for the coin) after this wallet's buy
+        if (tx.slot >= b.slot) for (const x of signers) if (receivers.has(x) && (d.get(x)?.get(b.mint) ?? 0) < 0 && solIn(tx, x) > 0.001) ringAdd(x, b.mint, "soldAfter");
+      }
       const sold = new Set<string>();
       const got = new Map<string, number>();
       for (const tx of list) {
@@ -193,9 +226,23 @@ async function check(w: string) {
     return { w: x, together, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, fundedMain, sameFunder: !!shared, sharedOrigin: shared, trail, strength };
   }));
 
+  // the handoff ring: wallets giving or receiving this wallet's coins for free on 2+ coins, or any handoff with it
+  const ringList = [...ring.entries()].filter(([x, e]) => x !== w && (e.coins.size >= 2 || e.withMain))
+    .sort((a, b) => Number(b[1].withMain) - Number(a[1].withMain) || b[1].coins.size - a[1].coins.size).slice(0, 10)
+    .map(([x, e]) => ({ w: x, coins: e.coins.size, gave: e.gave, got: e.got, soldAfter: e.soldAfter, withMain: e.withMain }));
+  // money between them (both directions) and shared personal deposit addresses: this wallet, its top suspects and the ring
+  const cashSet = [...new Set([w, ...suspects.slice(0, 4).map((s) => s.w), ...ringList.slice(0, 4).map((r) => r.w)])];
+  const cash = await cashLinks(cashSet).catch(() => null);
+  const cashFor = (x: string) => (cash?.links ?? []).filter((l) => (l.a === x && l.b === w) || (l.b === x && l.a === w));
+  for (const s of suspects as any[]) {
+    const l = cashFor(s.w);
+    if (l.length) { s.cash = l.map((k) => (k.direct ? "sent SOL to each other" : k.deposit ? "same deposit address" : "sent SOL to the same private wallet")); s.strength = "strong"; }
+  }
   const rank = ["strong", "medium", "copy", "weak"];
   return {
-    v: 10, w, at: Date.now(), coinsChecked: checked, coinsBought: buys.size, coinsSold: sells.size, ...scan,
+    v: 11, w, at: Date.now(), coinsChecked: checked,
+    ring: ringList.map((r) => ({ ...r, cash: cashFor(r.w).map((k) => (k.direct ? "sent SOL to each other" : k.deposit ? "same deposit address" : "sent SOL to the same private wallet")) })),
+    ringLinks: (cash?.links ?? []).filter((l) => l.a !== w && l.b !== w).length, coinsBought: buys.size, coinsSold: sells.size, ...scan,
     // older fields the app still reads
     signed: scan.signedRecent, oldest: scan.sellsFrom ?? scan.recentFrom, txScanned: scan.recent + scan.sellTx,
     origin: mine,
@@ -208,7 +255,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!B58.test(w)) return res.status(400).json({ error: "Pass a wallet address as ?w=" });
   try {
     let out: any = await savedSideCheck(w, 6);
-    if (out?.v !== 10) out = null; // older results (shallow scan) are redone
+    if (out?.v !== 11) out = null; // older results (shallow scan) are redone
     if (!out) { out = await check(w); await saveSideCheck(w, out); }
     res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=3600");
     return res.status(200).json(out);
