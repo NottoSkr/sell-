@@ -543,11 +543,12 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
       {res && job?.status === "done" && (() => {
         const gifts = [...(res.gifts ?? [])].sort((a, b) => b.pct - a.pct);
         const medium = shown.filter((s) => s.strength === "medium");
-        const red = gifts.length + strong.length;
+        const red = gifts.filter((g) => g.soldForSol > 0).length + strong.length;
         return (
         <div className="mt-3 space-y-3">
           <p className={`text-sm font-semibold ${red ? "text-red-200" : medium.length ? "text-amber-200" : "text-emerald-200"}`}>
-            {(res.coverage.coinsTraded ?? res.coverage.coinsSold) === 0 ? "This wallet barely trades coins, so there's nothing to check."
+            {(res.coverage.coinsTraded ?? res.coverage.coinsSold) === 0 && !gifts.length ? "This wallet barely trades coins, so there's nothing to check."
+              : (res.coverage.coinsTraded ?? res.coverage.coinsSold) === 0 ? `It doesn't trade from this wallet, but people sent it ${gifts.length} coin${gifts.length === 1 ? "" : "s"} for free.`
               : red ? [gifts.length ? `Got ${gifts.length} coin${gifts.length === 1 ? "" : "s"} for free` : null, strong.length ? `${strong.length} wallet${strong.length === 1 ? "" : "s"} tied to it by money` : null].filter(Boolean).join(" and ") + "."
               : medium.length ? "No proof of insiders, but some wallets keep getting out right before it."
               : "Nothing sketchy found in its whole history."}
@@ -570,7 +571,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
 
           {gifts.length > 0 && (
             <div className="space-y-1.5">
-              <p className="text-[12px] font-semibold uppercase tracking-wider text-red-300">🚩 Got coins for free, then sold</p>
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-red-300">{gifts.some((g) => g.soldForSol > 0) ? "🚩 Got coins for free, then sold" : "🎁 Got coins for free (hasn't sold them)"}</p>
               <p className="text-[12px] text-zinc-400">Someone sent it a big chunk of a coin and it paid nothing. Devs do this to get big accounts to push their coin, and coins named after a trader often start this way. Either way, it got the supply for free.</p>
               {gifts.map((g) => (
                 <div key={g.mint + g.at} className="rounded-xl bg-red-400/10 px-3 py-2.5 ring-1 ring-inset ring-red-400/30">
@@ -578,7 +579,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
                     Got <b>{g.pct >= 1 ? Math.round(g.pct) : g.pct.toFixed(1)}%</b> of{" "}
                     <button onClick={() => openCoin(g.mint)} className="font-semibold text-amber-200 underline">{g.symbol ? `$${g.symbol.replace(/^\$+/, "")}` : `${g.mint.slice(0, 4)}…`}</button>{" "}
                     free from <button onClick={() => onWallet(g.from)} className="font-mono text-amber-200 underline">{who(g.from)}</button>
-                    {g.soldForSol > 0 ? <>. It sold <b>{sol(g.soldForSol)}</b> of this coin in total</> : null}.
+                    {g.soldForSol > 0 ? <>. It sold <b>{sol(g.soldForSol)}</b> of this coin in total</> : <>. It hasn't sold any</>}.
                   </p>
                   <p className="text-[11px] text-zinc-400">{day(g.at)}{g.sig ? <> · <a href={`https://solscan.io/tx/${g.sig}`} target="_blank" rel="noreferrer" className="underline">see the transaction</a></> : null}</p>
                 </div>

@@ -178,7 +178,21 @@ export async function tick(job: Job) {
         const lo = (a: number | null, b: number) => (a == null ? b : Math.min(a, b));
         const hi = (a: number | null, b: number) => (a == null ? b : Math.max(a, b));
         for (const tx of list) {
-          if (!signed(tx, w)) continue;
+          if (!signed(tx, w)) {
+            // coins sent to it by someone else (it didn't sign): a handout. Spam is filtered out later
+            // by size (under 0.5% of the coin's supply doesn't count).
+            if (st.dir === "in") {
+              const d = deltas(tx);
+              for (const [mint, got] of d.get(w) ?? []) {
+                if (BASE.has(mint) || got <= 0) continue;
+                const from = signersOf(tx).find((g) => (d.get(g)?.get(mint) ?? 0) < 0) ?? [...d].find(([o, m]) => o !== w && (m.get(mint) ?? 0) < 0)?.[0];
+                if (!from) continue;
+                st.gifts ??= [];
+                if (st.gifts.length < 2000) st.gifts.push({ mint, from, amount: got, at: when(tx), sig: tx.transaction?.signatures?.[0] ?? null });
+              }
+            }
+            continue;
+          }
           const mine = [...(deltas(tx).get(w) ?? [])].filter(([m]) => !BASE.has(m));
           const t = when(tx), s0 = solIn(tx, w);
           // count each trade once: the "in" pass skips trades the "out" pass already saw
@@ -405,7 +419,11 @@ async function finish(w: string, st: any) {
 // total (from its saved history). Dust under 0.5% of supply is airdrop spam and left out.
 async function giftRows(w: string, gifts: any[]) {
   if (!gifts.length) return [];
-  const mints = [...new Set(gifts.map((g) => g.mint))];
+  // one row per coin: the biggest handout of it
+  const best = new Map<string, any>();
+  for (const g of gifts) if (!best.has(g.mint) || best.get(g.mint).amount < g.amount) best.set(g.mint, g);
+  gifts = [...best.values()];
+  const mints = [...gifts.map((g) => g.mint)];
   const info = new Map<string, { symbol: string | null; supply: number | null }>();
   for (let i = 0; i < mints.length; i += 500) {
     const r: any = await rpc("getAssetBatch", { ids: mints.slice(i, i + 500), options: { showFungible: true } }).catch(() => []);
@@ -423,16 +441,41 @@ async function giftRows(w: string, gifts: any[]) {
     const pct = i?.supply ? (100 * g.amount) / i.supply : null;
     return { ...g, symbol: i?.symbol ?? null, pct, soldForSol: sold.get(g.mint) ?? 0 };
   }).filter((g) => g.pct != null && g.pct >= 0.5)
-    .sort((a, b) => b.pct - a.pct).slice(0, 15);
+    .sort((a, b) => b.pct - a.pct).slice(0, 25);
 }
 
 // preview-only: what the wallet's latest transactions look like (who signed, whose tokens moved)
-export async function peek(w: string) {
-  const { list } = await page(w, { sortOrder: "desc", limit: 25 });
+export async function peek(w: string, mint?: string) {
+  const { list } = await page(w, mint ? { sortOrder: "asc", limit: 4, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { mint } } } : { sortOrder: "desc", limit: 8 });
   return list.map((tx) => ({
     sig: tx.transaction?.signatures?.[0]?.slice(0, 12), at: new Date(when(tx)).toISOString(),
     signers: signersOf(tx).map((x) => x.slice(0, 6)), signedByW: signed(tx, w), solW: +solIn(tx, w).toFixed(4),
     moved: [...deltas(tx)].map(([o, m]) => `${o.slice(0, 6)}:${[...m].map(([mint, d]) => `${mint.slice(0, 4)}${d > 0 ? "+" : ""}${+d.toFixed(2)}`).join(",")}`),
-    programs: [...new Set((tx.transaction?.message?.instructions ?? []).map((i: any) => (i.programId ?? "").slice(0, 6)))],
+    programs: [...new Set((tx.transaction?.message?.instructions ?? []).map((i: any) => i.programId ?? ""))],
+    // where this wallet sits in the transaction, and what the instructions that name it do
+    asKey: (tx.transaction?.message?.accountKeys ?? []).map(keyOf).indexOf(w),
+    named: (tx.transaction?.message?.instructions ?? []).filter((i: any) => (i.accounts ?? []).includes(w) || JSON.stringify(i.parsed ?? "").includes(w))
+      .map((i: any) => ({ program: i.programId, at: (i.accounts ?? []).indexOf(w), parsed: i.parsed?.type ?? null })),
   }));
+}
+
+// preview-only: what this address holds, and accounts of Pump's app programs that store it (to find a linked trading account)
+export async function holdings(w: string) {
+  const bal: any = await rpc("getBalance", [w]).catch((e) => String(e));
+  const tok: any = await rpc("getTokenAccountsByOwner", [w, { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }, { encoding: "jsonParsed" }]).catch((e) => String(e));
+  const tok22: any = await rpc("getTokenAccountsByOwner", [w, { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }, { encoding: "jsonParsed" }]).catch((e) => String(e));
+  const list = (r: any) => (r?.value ?? []).map((a: any) => ({ mint: a.account.data.parsed.info.mint, amt: a.account.data.parsed.info.tokenAmount.uiAmount })).filter((x: any) => x.amt > 0);
+  const info: any = await rpc("getAccountInfo", [w, { encoding: "base64" }]).catch((e) => String(e));
+  const owned: Record<string, unknown> = {};
+  for (const prog of ["6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB", "Dsug6JqUcLJaTJCx7ufPREeHjnMakmVEAYSi5oaAEnzK"]) {
+    const hits: any[] = [];
+    for (const offset of [8, 9, 10, 40, 41, 42, 72]) {
+      const r: any = await rpc("getProgramAccounts", [prog, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset, bytes: w } }] }]).catch((e) => String(e));
+      if (Array.isArray(r) && r.length) hits.push({ offset, accounts: r.slice(0, 5).map((a: any) => a.pubkey), n: r.length });
+      else if (typeof r === "string") hits.push({ offset, error: r.slice(0, 120) });
+    }
+    owned[prog] = hits;
+  }
+  return { lamports: bal?.value ?? bal, owner: info?.value?.owner ?? null, dataLen: info?.value?.data?.[0]?.length ?? null,
+    tokens: list(tok), tokens2022: list(tok22), linkedAccounts: owned };
 }
