@@ -292,6 +292,7 @@ export default function WalletRecord() {
 
         {data && <AllTime w={w} onOpen={(m) => { setW(""); openCoin(m); }} />}
         {data && <SideCheck key={w} w={w} onWallet={(x) => setW(x)} />}
+        {data && <FullScan key={`f${w}`} w={w} onWallet={(x) => setW(x)} />}
 
         {data && !r && <p className="mt-5 text-xs text-zinc-500">{watched.some((x) => x.w === w)
           ? "coinfyi’s own trade-by-trade record for this wallet fills in as it buys and sells (checked every 15 minutes)."
@@ -448,6 +449,121 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
           )}
           {weak > 0 && <p className="text-[11px] text-zinc-500">{weak} more wallet{weak === 1 ? "" : "s"} matched on just 2 coins with nothing else linking them. Left out, too weak to mean much.</p>}
           <p className="text-[11px] text-zinc-500">Bots that copy this wallet buy a block later and aren't counted. Red = a money link (same owner is likely). Yellow = trades alongside it but no money link, which fast bots can do too. A lead, not proof. From Helius, checked {new Date(d.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// "Full history": the background scan (api/_lib/deep.ts) from this wallet's very first trade to today.
+// Anyone can see a finished scan. Starting one costs Helius credits, so on the live site the button only shows
+// for the owner: open coinfyi.xyz/?deepkey=<the DEEP_KEY set in Vercel> once on that phone to unlock it.
+type FullSuspect = Suspect & { money: string[]; trail: Hop[] };
+type FullJob = {
+  status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; error: string | null; credits: number;
+  progress: { tradesRead: number; backTo: number | null; coinsChecked: number; coinsToCheck: number | null; coinsSold: number | null };
+  result: null | { at: number; coverage: { from: number | null; ownTrades: number; coinsSold: number; months: number; coinsChecked: number }; origin: Hop[]; suspects: FullSuspect[] };
+};
+const deepKey = () => { try { return localStorage.getItem("deepKey"); } catch { return null; } };
+if (typeof window !== "undefined") {
+  const u = new URL(location.href);
+  const k = u.searchParams.get("deepkey");
+  if (k) {
+    try { localStorage.setItem("deepKey", k); } catch { /* private mode: nothing saved */ }
+    u.searchParams.delete("deepkey");
+    history.replaceState(null, "", u.toString());
+  }
+}
+function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void }) {
+  const [job, setJob] = useState<FullJob | null>(null);
+  const [none, setNone] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const key = deepKey();
+  const load = () => fetch(`/api/deep-scan?w=${w}`).then(async (r) => {
+    if (r.status === 404) { setNone(true); setJob(null); return; }
+    const j = await r.json(); if (j.error) throw new Error(j.error); setNone(false); setJob(j);
+  }).catch(() => setErr("Couldn't load the full-history scan."));
+  useEffect(() => { load(); }, [w]);
+  // while it's working, check again every 15 seconds
+  useEffect(() => {
+    if (!job || job.status === "done" || job.status === "failed") return;
+    const t = setInterval(load, 15000); return () => clearInterval(t);
+  }, [job?.status]);
+  const start = async () => {
+    ev("Full history scan started", { kol: !!KOLS[w] });
+    setStarting(true); setErr(null);
+    const r = await fetch(`/api/deep-scan?w=${w}`, { method: "POST", headers: key ? { "x-deep-key": key } : {} }).catch(() => null);
+    const j = r ? await r.json().catch(() => null) : null;
+    setStarting(false);
+    if (!r || !r.ok) { setErr(j?.error ?? "Couldn't start the scan."); return; }
+    setJob(j); setNone(false);
+  };
+  if (!job && !(none && key)) return null; // nothing to show anyone but the owner
+  const p = job?.progress; const res = job?.result;
+  const shown = res?.suspects.filter((s) => s.strength === "strong" || s.strength === "medium") ?? [];
+  const strong = shown.filter((s) => s.strength === "strong");
+  const copiers = res?.suspects.filter((s) => s.strength === "copy") ?? [];
+  const working = job && (job.status === "queued" || job.status === "running" || job.status === "paused");
+  return (
+    <div className="mt-5 rounded-2xl bg-white/[0.03] p-4 ring-1 ring-inset ring-white/[0.08]">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-semibold text-zinc-100">Full history scan</div>
+          <div className="text-[13px] text-zinc-400">Every trade from this wallet's first one to today, not just the latest.</div>
+        </div>
+        {key && !working && (
+          <button onClick={start} disabled={starting}
+            className="shrink-0 rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-60">
+            {starting ? "Starting…" : job ? "Scan again" : "Run full scan"}
+          </button>
+        )}
+      </div>
+      {err && <p className="mt-3 text-xs text-red-300">{err}</p>}
+      {working && p && (
+        <div className="mt-3 space-y-1.5">
+          <p className="text-sm font-semibold text-amber-200">
+            {job!.status === "paused" ? "Paused: this month's scan budget is used up. It picks back up next month."
+              : job!.phase === "history" || job!.status === "queued" ? `Reading every trade… ${p.tradesRead.toLocaleString()} so far${p.backTo ? `, back to ${day(p.backTo)}` : ""}`
+              : job!.phase === "coins" ? `Checking coins across its whole history… ${p.coinsChecked} of ${p.coinsToCheck ?? "?"}`
+              : "Tracing where the money went…"}
+          </p>
+          {p.coinsToCheck ? <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-amber-300" style={{ width: `${Math.round((100 * p.coinsChecked) / p.coinsToCheck)}%` }} /></div> : null}
+          <p className="text-[12px] text-zinc-400">Runs in the background. You can close the app and come back. Big wallets take a few minutes.</p>
+        </div>
+      )}
+      {job?.status === "failed" && <p className="mt-3 text-xs text-red-300">The scan stopped after repeated errors{job.error ? ` (${job.error})` : ""}.{key ? " Tap Scan again." : ""}</p>}
+      {res && job?.status === "done" && (
+        <div className="mt-3 space-y-2">
+          <p className={`text-sm font-semibold ${strong.length ? "text-red-200" : shown.length ? "text-amber-200" : "text-emerald-200"}`}>
+            {strong.length
+              ? `${strong.length} wallet${strong.length === 1 ? "" : "s"} tied to it by money, ${shown.length} to look at.`
+              : shown.length ? `No money link found. ${shown.length} wallet${shown.length === 1 ? "" : "s"} keep trading alongside it.`
+              : "No side wallets found across its whole history."}
+          </p>
+          <p className="text-[12px] text-zinc-400">
+            Covers {res.coverage.ownTrades.toLocaleString()} of its own trades{res.coverage.from ? ` back to its first on ${day(res.coverage.from)}` : ""}: {res.coverage.coinsSold.toLocaleString()} coins sold, the biggest {res.coverage.coinsChecked} checked across {res.coverage.months} month{res.coverage.months === 1 ? "" : "s"}.
+          </p>
+          {shown.map((s) => {
+            const why = [
+              `bought in the same block on ${s.together} coins`,
+              s.compared ? `sold first on ${s.soldFirst} of ${s.compared}` : null,
+              ...s.money,
+            ].filter(Boolean).join(" · ");
+            return (
+              <button key={s.w} onClick={() => onWallet(s.w)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${s.strength === "strong" ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${s.strength === "strong" ? "bg-red-400" : "bg-amber-400"}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono text-[13px] text-zinc-100">{KOLS[s.w]?.name ?? `${s.w.slice(0, 4)}…${s.w.slice(-4)}`}</span>
+                  <span className="block text-[12px] leading-snug text-zinc-300">{why}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
+              </button>
+            );
+          })}
+          {copiers.length > 0 && <p className="text-[12px] text-zinc-400">{copiers.length} fast copy bot{copiers.length === 1 ? "" : "s"} left out: they buy in its block but always sell after it.</p>}
+          <p className="text-[11px] text-zinc-500">Red = a money link: SOL sent between them, the same deposit address, or the same private funder (exchanges and busy hubs never count). Yellow = keeps buying in its exact block and selling first, but no money link, which fast bots can do too. A lead, not proof. From Helius, finished {new Date(res.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
         </div>
       )}
     </div>

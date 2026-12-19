@@ -1,7 +1,7 @@
 // /api/deep-scan?w=<wallet> — the full-history scan (api/_lib/deep.ts).
 //   GET            → progress or finished result
 //   POST           → start (or restart a finished) scan. Costs Helius credits, so on the live site it's
-//                    locked until DEEP_OPEN is set; previews can always start one for testing.
+//                    locked to the owner's DEEP_KEY until DEEP_OPEN is set; previews can always start one.
 // The once-a-minute cron (api/cron/deep.ts) does the actual work in the background.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sql } from "./_lib/db.js";
@@ -18,7 +18,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // previews can be driven from a plain link for testing: ?start=1 starts, ?step=1 runs one step
   const preview = process.env.VERCEL_ENV !== "production";
   if (req.method === "POST" || (preview && (req.query.start || req.query.step))) {
-    const open = process.env.VERCEL_ENV !== "production" || !!process.env.DEEP_OPEN;
+    // live site: open to everyone only once DEEP_OPEN is set; until then only the owner's key (DEEP_KEY) works
+    const k = process.env.DEEP_KEY;
+    const owner = !!k && req.headers["x-deep-key"] === k;
+    const open = process.env.VERCEL_ENV !== "production" || !!process.env.DEEP_OPEN || owner;
     if (!open) return res.status(403).json({ error: "Full-history scans aren't open yet." });
     if ((await creditsUsed()) >= MONTH_CAP) return res.status(429).json({ error: "Full-history scans are used up for this month." });
     // previews have no cron, so ?step=1 runs one step by hand for testing
