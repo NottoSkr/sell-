@@ -427,8 +427,8 @@ async function giftRows(w: string, gifts: any[]) {
 }
 
 // preview-only: what the wallet's latest transactions look like (who signed, whose tokens moved)
-export async function peek(w: string) {
-  const { list } = await page(w, { sortOrder: "desc", limit: 8 });
+export async function peek(w: string, mint?: string) {
+  const { list } = await page(w, mint ? { sortOrder: "asc", limit: 4, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { mint } } } : { sortOrder: "desc", limit: 8 });
   return list.map((tx) => ({
     sig: tx.transaction?.signatures?.[0]?.slice(0, 12), at: new Date(when(tx)).toISOString(),
     signers: signersOf(tx).map((x) => x.slice(0, 6)), signedByW: signed(tx, w), solW: +solIn(tx, w).toFixed(4),
