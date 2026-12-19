@@ -19,15 +19,23 @@ const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 type Candle = [number, number, number, number, number, number]; // time(s), open, high, low, close, volume
 
+// CoinGecko's paid API (live site); falls back to GeckoTerminal's free public API (same paths) when there's no key
+async function gecko(path: string): Promise<any> {
+  const j = await cg(path).catch(() => null);
+  if (j) return j;
+  const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/solana${path}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) }).catch(() => null);
+  return r?.ok ? r.json() : null;
+}
 async function mainPool(mint: string): Promise<string | null> {
-  const j: any = await cg(`/tokens/${mint}/pools?page=1`).catch(() => null);
-  return j?.data?.[0]?.attributes?.address ?? null;
+  const j: any = await gecko(`/tokens/${mint}?include=top_pools`);
+  const id: string | undefined = j?.data?.relationships?.top_pools?.data?.[0]?.id;
+  return id ? id.replace(/^solana_/, "") : null;
 }
 async function candles(pool: string, mint: string, tf: "hour" | "minute", pages: number, before?: number): Promise<Candle[]> {
   const out: Candle[] = [];
   let b = before;
   for (let i = 0; i < pages; i++) {
-    const j: any = await cg(`/pools/${pool}/ohlcv/${tf}?aggregate=1&limit=1000&currency=usd&token=${mint}${b ? `&before_timestamp=${b}` : ""}`).catch(() => null);
+    const j: any = await gecko(`/pools/${pool}/ohlcv/${tf}?aggregate=1&limit=1000&currency=usd&token=${mint}${b ? `&before_timestamp=${b}` : ""}`).catch(() => null);
     const list: Candle[] = j?.data?.attributes?.ohlcv_list ?? [];
     if (!list.length) break;
     out.push(...list);
@@ -99,7 +107,7 @@ async function build(mint: string, kols: string[]) {
   ].filter(Boolean).join(" ") || "No proven insider moves found for these wallets.";
   return {
     v: 1, mint, kols, at: Date.now(), headline, events, crash,
-    complete: !!b && (!crash || !!d),
+    complete: !!b && !!crash && !!d, // a missing crash (price data unavailable) gets redone next time
     teaser: events.filter((e) => e.kind === "handout" || e.kind === "bundle" || e.kind === "dump").slice(0, 3),
   };
 }
@@ -112,7 +120,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `case|${mint}|${[...kols].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 1) out = null;
+    if (out?.v !== 1 || !out.crash) out = null;
     if (!out) { out = await build(mint, kols); if (out.complete) await saveBundle(key, out); }
     return res.status(200).json(out);
   } catch (e) {
