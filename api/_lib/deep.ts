@@ -384,5 +384,5 @@ async function giftRows(w: string, gifts: any[]) {
     const pct = i?.supply ? (100 * g.amount) / i.supply : null;
     return { ...g, symbol: i?.symbol ?? null, pct, soldForSol: sold.get(g.mint) ?? 0 };
   }).filter((g) => g.pct != null && g.pct >= 0.5)
-    .sort((a, b) => b.soldForSol - a.soldForSol).slice(0, 15);
+    .sort((a, b) => b.pct - a.pct).slice(0, 15);
 }
