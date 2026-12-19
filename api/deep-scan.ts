@@ -15,7 +15,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Paste a Solana wallet address." });
   if (!sql) return res.status(503).json({ error: "Database not connected." });
-  if (req.method === "POST") {
+  // previews can be driven from a plain link for testing: ?start=1 starts, ?step=1 runs one step
+  const preview = process.env.VERCEL_ENV !== "production";
+  if (req.method === "POST" || (preview && (req.query.start || req.query.step))) {
     const open = process.env.VERCEL_ENV !== "production" || !!process.env.DEEP_OPEN;
     if (!open) return res.status(403).json({ error: "Full-history scans aren't open yet." });
     if ((await creditsUsed()) >= MONTH_CAP) return res.status(429).json({ error: "Full-history scans are used up for this month." });
