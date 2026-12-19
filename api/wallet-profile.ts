@@ -44,7 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // what it holds right now
     const holdings = (((bal?.data?.attributes?.balances ?? bal?.data ?? []) as any[]).map((b) => b.attributes ?? b))
       .map((b) => ({ mint: strip(b.address) === NATIVE ? SOL : strip(b.address), symbol: (b.symbol ?? null) as string | null, usd: num(b.value_usd), amount: num(b.balance), liquidity: num(b.total_reserve_in_usd) }))
-      .filter((b) => b.mint && b.usd != null && b.usd >= 1)
+      .filter((b) => b.mint && b.usd != null && b.usd >= 1 && !(b.liquidity != null && b.liquidity < 100)) // no market = no real value
       .reduce((acc: any[], b) => { const o = acc.find((x) => x.mint === b.mint); if (o) { o.usd += b.usd; o.amount = (o.amount ?? 0) + (b.amount ?? 0); } else acc.push(b); return acc; }, [])
       .sort((x: any, y: any) => y.usd - x.usd).slice(0, 8) as { mint: string; symbol: string | null; usd: number | null; amount: number | null; liquidity: number | null }[];
 

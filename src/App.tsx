@@ -267,6 +267,7 @@ export default function App() {
   const [watch, setWatch] = useState(token);
   const watched = useWatched();
   const [small, setSmall] = useState<{ count: number; usd: number } | null>(null);
+  const [dead, setDead] = useState(0);
   const [recent, setRecent] = useState<Recent[]>(() => { try { return JSON.parse(store.get("recent") || "[]"); } catch { return []; } });
 
   // a coin tapped on a wallet's page opens here
@@ -286,7 +287,7 @@ export default function App() {
     if (mode === "refresh") setRefreshing(true);
     else { setLoading(true); setBags(null); setCash(null); setSmall(null); setAsOf(null); }
     try {
-      const j = await getJson<{ bags: Bag[]; cash?: Cash; small?: { count: number; usd: number }; asOf?: number }>(
+      const j = await getJson<{ bags: Bag[]; cash?: Cash; small?: { count: number; usd: number }; noMarket?: number; asOf?: number }>(
         `/api/bags?wallet=${encodeURIComponent(addr)}`,
         { cache: "no-store" },
       );
@@ -294,6 +295,7 @@ export default function App() {
       store.set("wallet", addr);
       setBags(j.bags);
       setSmall(j.small ?? null);
+      setDead(j.noMarket ?? 0);
       setCash(j.cash ?? null);
       setAsOf(typeof j.asOf === "number" ? j.asOf : Date.now());
     } catch (e) {
@@ -434,6 +436,7 @@ export default function App() {
                 {bags.map((b) => <BagCard key={b.mint} b={b} />)}
                 <div className="space-y-1 px-1 text-xs text-zinc-500">
                   {small && small.count > 0 && <p>+ {small.count} small {small.count === 1 ? "holding" : "holdings"} under $0.50 each (about {usd(small.usd)} total) not shown.</p>}
+                  {dead > 0 && <p>+ {dead} {dead === 1 ? "coin" : "coins"} with no money left in the pool, so {dead === 1 ? "it can’t" : "they can’t"} be sold. Counted as $0.</p>}
                   <p>Jupiter Lend Earn deposits are shown. Not shown yet: borrow loops and positions inside other DeFi apps (liquidity pools, staking in apps).</p>
                   <p>Something big missing? Email <a className="underline decoration-zinc-700 underline-offset-2" href="mailto:nottoskr@proton.me?subject=coinfyi%20missing%20asset">nottoskr@proton.me</a> with the token and we’ll look.</p>
                 </div>

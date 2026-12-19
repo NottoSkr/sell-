@@ -156,7 +156,7 @@ function AllTime({ w, onOpen }: { w: string; onOpen: (mint: string) => void }) {
         </p>
       )}
       <div className="mt-3 rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">All Solana coins · CoinGecko</div>
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">All Solana coins, all time · CoinGecko</div>
         <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-2 sm:grid-cols-4">
           <div><div className="text-[10px] text-zinc-500">Cashed out</div><div className={`num font-display font-bold ${tone(d.realized)}`}>{d.realized != null ? usd(d.realized) : "—"}</div></div>
           <div><div className="text-[10px] text-zinc-500">Still open</div><div className={`num font-display font-bold ${tone(d.unrealized)}`}>{d.unrealized != null ? usd(d.unrealized) : "—"}</div></div>
@@ -299,9 +299,9 @@ export default function WalletRecord() {
 
         {r && (
           <>
-            <Head>coinfyi’s own record</Head>
+            <Head>{`coinfyi’s own record${r.firstSeen ? ` · since ${new Date(r.firstSeen).toLocaleDateString()}` : ""}`}</Head>
             <div className="grid grid-cols-2 gap-2">
-              <Stat k="Total profit" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
+              <Stat k="Profit on coins we saw" v={usd(r.pnl)} tone={r.pnl > 0 ? "good" : r.pnl < 0 ? "bad" : undefined} />
               <Stat k="Coins won" v={decided ? `${r.wins} of ${decided} coins` : "—"} tone={decided && r.wins / decided >= 0.5 ? "good" : decided ? "bad" : undefined} />
               <Stat k="Got in first hour" v={r.coins ? `${r.earlyBuys} of ${r.coins} coins` : "—"} />
               <Stat k="Usually holds" v={hold(r.medianHoldMin)} />

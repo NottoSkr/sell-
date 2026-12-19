@@ -11,6 +11,8 @@ const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const COMMITMENT = "confirmed";
 // Prices move slowly next to a swap. Balances are never stored here.
 const PRICE_TTL_MS = 30_000;
+// pools holding less than this can't take a real sell
+const NO_MARKET_USD = 100;
 const priceCache = new Map<string, { at: number; data: any[]; pools: Map<string, any> }>();
 
 async function rpc<T>(method: string, params: unknown[]): Promise<T> {
@@ -114,10 +116,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const a = t.attributes ?? {};
         const h = byMint.get(a.address);
         const price = num(a.price_usd);
-        const value = h && price != null ? h.amount * price : null;
         const topId: string | undefined = t.relationships?.top_pools?.data?.[0]?.id;
         const top = topId ? pools.get(topId) : undefined;
         const reserve = num(top?.reserve_in_usd) ?? num(a.total_reserve_in_usd) ?? 0;
+        // a coin with (almost) no money in its pool can't be sold, so a "price" times the bag is a fake number:
+        // it counts as $0 and is marked as having no market
+        const noMarket = reserve < NO_MARKET_USD;
+        const value = h && price != null ? (noMarket ? 0 : h.amount * price) : null;
         return {
           mint: a.address as string,
           name: a.name as string,
@@ -127,6 +132,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           price,
           value,
           liquidityUsd: num(a.total_reserve_in_usd),
+          noMarket,
           volume24h: num(a.volume_usd?.h24),
           topPool: topId ? { address: poolAddr(topId), name: top?.name ?? null, reserveUsd: reserve } : null,
           exit: {
@@ -153,15 +159,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const merged = [...all.filter((b) => !lend.has(b.mint)), ...lendRows]
       .sort((x, y) => (y.value ?? 0) - (x.value ?? 0));
     // dust (under $0.50) is hidden from the list, but we say how much of it there is
-    const dust = merged.filter((b) => b.value != null && b.value < 0.5);
-    const bags = merged.filter((b) => b.value == null || b.value >= 0.5);
+    // coins with no market are left out and counted separately, so they never inflate the total
+    const dead = merged.filter((b: any) => b.noMarket);
+    const live = merged.filter((b: any) => !b.noMarket);
+    const dust = live.filter((b) => b.value != null && b.value < 0.5);
+    const bags = live.filter((b) => b.value == null || b.value >= 0.5);
     const small = { count: dust.length, usd: dust.reduce((s, b) => s + (b.value ?? 0), 0) };
 
     const unpriced = held.length - tokens.filter((t) => !CASH[t.attributes?.address]).length - lendRows.filter((r) => !all.some((b) => b.mint === r.mint)).length;
     // The whole body includes balances, so nothing in front of this route may keep a copy.
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("CDN-Cache-Control", "no-store");
-    return res.status(200).json({ wallet, bags, small, unpriced, asOf, cash: { usd: cashUsd, rows } });
+    return res.status(200).json({ wallet, bags, small, noMarket: dead.length, unpriced, asOf, cash: { usd: cashUsd, rows } });
   } catch (e) {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("CDN-Cache-Control", "no-store");
