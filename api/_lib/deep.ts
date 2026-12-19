@@ -440,3 +440,24 @@ export async function peek(w: string) {
       .map((i: any) => ({ program: i.programId, at: (i.accounts ?? []).indexOf(w), parsed: i.parsed?.type ?? null })),
   }));
 }
+
+// preview-only: what this address holds, and accounts of Pump's app programs that store it (to find a linked trading account)
+export async function holdings(w: string) {
+  const bal: any = await rpc("getBalance", [w]).catch((e) => String(e));
+  const tok: any = await rpc("getTokenAccountsByOwner", [w, { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }, { encoding: "jsonParsed" }]).catch((e) => String(e));
+  const tok22: any = await rpc("getTokenAccountsByOwner", [w, { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" }, { encoding: "jsonParsed" }]).catch((e) => String(e));
+  const list = (r: any) => (r?.value ?? []).map((a: any) => ({ mint: a.account.data.parsed.info.mint, amt: a.account.data.parsed.info.tokenAmount.uiAmount })).filter((x: any) => x.amt > 0);
+  const info: any = await rpc("getAccountInfo", [w, { encoding: "base64" }]).catch((e) => String(e));
+  const owned: Record<string, unknown> = {};
+  for (const prog of ["6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB", "Dsug6JqUcLJaTJCx7ufPREeHjnMakmVEAYSi5oaAEnzK"]) {
+    const hits: any[] = [];
+    for (const offset of [8, 9, 10, 40, 41, 42, 72]) {
+      const r: any = await rpc("getProgramAccounts", [prog, { encoding: "base64", dataSlice: { offset: 0, length: 0 }, filters: [{ memcmp: { offset, bytes: w } }] }]).catch((e) => String(e));
+      if (Array.isArray(r) && r.length) hits.push({ offset, accounts: r.slice(0, 5).map((a: any) => a.pubkey), n: r.length });
+      else if (typeof r === "string") hits.push({ offset, error: r.slice(0, 120) });
+    }
+    owned[prog] = hits;
+  }
+  return { lamports: bal?.value ?? bal, owner: info?.value?.owner ?? null, dataLen: info?.value?.data?.[0]?.length ?? null,
+    tokens: list(tok), tokens2022: list(tok22), linkedAccounts: owned };
+}
