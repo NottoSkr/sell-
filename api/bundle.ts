@@ -52,25 +52,25 @@ function gains(tx: any, mint: string): Map<string, number> {
 
 // Tokens handed out instead of bought: the giver signed, the receiver gained tokens, and the giver got no SOL back
 // (a sale pays SOL; a gift doesn't). Read from the giver's own token transfers of this coin.
-async function giftsFrom(giver: string, mint: string) {
+export async function giftsFrom(giver: string, mint: string) {
   const r = await rpc("getTransactionsForAddress", [giver, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
     sortOrder: "asc", limit: 200, filters: { status: "succeeded", tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out", mint } } }]);
-  const out: { to: string; amount: number; at: number }[] = [];
+  const out: { to: string; amount: number; at: number; sig: string }[] = [];
   for (const tx of Array.isArray(r) ? r : r?.data ?? []) {
     if (payer(tx) !== giver) continue;
     const keys = (tx?.transaction?.message?.accountKeys ?? []).map(keyOf);
     const i = keys.indexOf(giver);
     const solIn = i >= 0 ? ((tx.meta?.postBalances?.[i] ?? 0) - (tx.meta?.preBalances?.[i] ?? 0)) / 1e9 : 0;
     if (solIn > 0.001) continue; // got paid: a sale, not a gift
-    for (const [to, amount] of gains(tx, mint)) if (to !== giver) out.push({ to, amount, at: (tx.blockTime ?? 0) * 1000 });
+    for (const [to, amount] of gains(tx, mint)) if (to !== giver) out.push({ to, amount, at: (tx.blockTime ?? 0) * 1000, sig: tx?.transaction?.signatures?.[0] ?? "" });
   }
   return out;
 }
 // what a wallet did with this coin afterwards: how much it sold, for how much SOL, and when it first sold
-async function salesOf(w: string, mint: string) {
+export async function salesOf(w: string, mint: string) {
   const r = await rpc("getTransactionsForAddress", [w, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
     sortOrder: "asc", limit: 1000, filters: { status: "succeeded", tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out", mint } } }]);
-  let sold = 0, sol = 0, first: number | null = null, gaveOn = 0;
+  let sold = 0, sol = 0, first: number | null = null, firstSig: string | null = null, gaveOn = 0;
   for (const tx of Array.isArray(r) ? r : r?.data ?? []) {
     const amt = (b: any) => Number(b?.uiTokenAmount?.uiAmountString ?? 0) || 0;
     let pre = 0, post = 0;
@@ -80,13 +80,13 @@ async function salesOf(w: string, mint: string) {
     const keys = (tx?.transaction?.message?.accountKeys ?? []).map(keyOf);
     const i = keys.indexOf(w);
     const solIn = i >= 0 ? ((tx.meta?.postBalances?.[i] ?? 0) - (tx.meta?.preBalances?.[i] ?? 0)) / 1e9 : 0;
-    if (solIn > 0.001) { sold += pre - post; sol += solIn; first ??= (tx.blockTime ?? 0) * 1000; }
+    if (solIn > 0.001) { sold += pre - post; sol += solIn; if (first == null) { first = (tx.blockTime ?? 0) * 1000; firstSig = tx?.transaction?.signatures?.[0] ?? null; } }
     else gaveOn += pre - post;
   }
-  return { sold, sol, first, gaveOn };
+  return { sold, sol, first, firstSig, gaveOn };
 }
 
-async function check(mint: string, extra: string[]) {
+export async function bundleCheck(mint: string, extra: string[]) {
   const [firstR, supplyR] = await Promise.all([
     rpc("getTransactionsForAddress", [mint, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1, sortOrder: "asc", limit: 1, filters: { status: "succeeded" } }]),
     rpc("getTokenSupply", [mint]).catch(() => null),
@@ -150,7 +150,7 @@ async function check(mint: string, extra: string[]) {
   const groups = [...groupsMap.values()].filter((g) => g.length >= 2).map((g) => {
     const shared = [...new Set(g.flatMap((w) => (trails.get(w) ?? []).filter(linkable).map((h) => h.addr)))]
       .filter((a) => g.filter((w) => (trails.get(w) ?? []).some((h) => h.addr === a)).length >= 2 || g.includes(a));
-    const cashVia = [...new Set((cash?.links ?? []).filter((l) => g.includes(l.a) && g.includes(l.b) && !l.direct).map((l) => l.via))];
+    const cashVia: string[] = [...new Set<string>((cash?.links ?? []).filter((l) => g.includes(l.a) && g.includes(l.b) && !l.direct).map((l) => l.via))];
     return {
       wallets: g, withDev: g.includes(dev), withExtra: g.filter((w) => extra.includes(w)),
       pct: g.reduce((s, w) => s + pct(bought.get(w)?.got ?? 0), 0), sources: shared.slice(0, 4),
@@ -163,8 +163,8 @@ async function check(mint: string, extra: string[]) {
   const givers = [...new Set([dev, ...(groups.find((g) => g.withDev)?.wallets ?? []).filter((w) => bought.has(w) || w === dev)])].slice(0, 6);
   const gifts = (await Promise.all(givers.map((g) => giftsFrom(g, mint).then((l) => l.map((x) => ({ ...x, from: g }))).catch(() => [])))).flat()
     .filter((x) => !givers.includes(x.to));
-  const byTo = new Map<string, { amount: number; at: number; from: string }>();
-  for (const x of gifts) { const t = byTo.get(x.to) ?? { amount: 0, at: x.at, from: x.from }; t.amount += x.amount; t.at = Math.min(t.at, x.at); byTo.set(x.to, t); }
+  const byTo = new Map<string, { amount: number; at: number; from: string; sig: string }>();
+  for (const x of gifts) { const t = byTo.get(x.to) ?? { amount: 0, at: x.at, from: x.from, sig: x.sig }; t.amount += x.amount; if (x.at < t.at) { t.at = x.at; t.sig = x.sig; } byTo.set(x.to, t); }
   // tiny amounts (dust, test sends) aren't worth listing: 0.05% of supply and up
   const topGifts = [...byTo.entries()].filter(([, g]) => pct(g.amount) >= 0.05).sort((a, b) => b[1].amount - a[1].amount).slice(0, 8);
   const [after, labels] = await Promise.all([
@@ -174,9 +174,10 @@ async function check(mint: string, extra: string[]) {
   const handedOut = topGifts.map(([to, g], i) => ({
     to, name: labels.names[to] ?? null, from: g.from, pct: pct(g.amount), at: g.at, afterLaunchSec: Math.round((g.at - (created.blockTime ?? 0) * 1000) / 1000),
     soldPct: after[i] ? pct(after[i]!.sold) : null, soldSol: after[i]?.sol ?? null, firstSold: after[i]?.first ?? null,
+    sig: g.sig, firstSoldSig: after[i]?.firstSig ?? null,
   }));
   return {
-    v: 6, mint, at: Date.now(), handedOut, createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
+    v: 7, mint, at: Date.now(), supply, handedOut, createdAt: (created.blockTime ?? 0) * 1000, slot, dev, window: WINDOW,
     buyersAtLaunch: bought.size,
     launchPct: [...bought.values()].reduce((s, b) => s + pct(b.got), 0),
     buyers: buyers.map(([w, b]) => ({ w, pct: pct(b.got), block: b.slot - slot, why: why.get(w) ?? null, group: groups.findIndex((g) => g.wallets.includes(w)), trail: trails.get(w) ?? [] })),
@@ -194,9 +195,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = `${mint}|${[...extra].sort().join(",")}`;
   try {
     let out: any = await savedBundle(key);
-    if (out?.v !== 6) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
+    if (out?.v !== 7) out = null; // older results: no cash-out check, or could treat Binance wallets as private links
     if (!out) {
-      out = await check(mint, extra);
+      out = await bundleCheck(mint, extra);
       if (!out) return res.status(404).json({ error: "Couldn't find that coin's launch." });
       await saveBundle(key, out);
     }
