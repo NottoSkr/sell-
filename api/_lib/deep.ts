@@ -246,6 +246,16 @@ async function checkCoin(w: string, mint: string, st: any) {
   if (!buyTx) return;
   const slot = buyTx.slot as number;
   st.buys[mint] = { slot, at: when(buyTx) };
+  // its first tokens of this coin came free from someone else (it didn't sign, paid no SOL): a handout,
+  // like a dev giving a KOL supply. Recorded straight from that transaction.
+  if (!signed(buyTx, w) && solIn(buyTx, w) >= -0.001) {
+    const d = deltas(buyTx);
+    const from = signersOf(buyTx).find((g) => (d.get(g)?.get(mint) ?? 0) < 0);
+    if (from) {
+      st.gifts ??= [];
+      st.gifts.push({ mint, from, amount: d.get(w)?.get(mint) ?? 0, at: when(buyTx), sig: buyTx.transaction?.signatures?.[0] ?? null });
+    }
+  }
   const [exact, wide] = await Promise.all([
     page(mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: slot - 1, lte: slot } } }).then((r) => r.list).catch(() => [] as any[]),
     page(mint, { sortOrder: "desc", limit: 1000, filters: { slot: { gte: slot - 300, lte: slot + 150 } } }).then((r) => r.list).catch(() => [] as any[]),
@@ -347,6 +357,15 @@ async function finish(w: string, st: any) {
     coverage: { from: st.oldest ?? null, ownTrades: st.own, coinsSold: st.coinsTotal, months: st.months, coinsChecked: Object.keys(st.buys).length },
     origin: mine,
     suspects: rated.sort((a, b) => ["strong", "medium", "copy", "weak"].indexOf(a.strength) - ["strong", "medium", "copy", "weak"].indexOf(b.strength) || b.together - a.together),
+    gifts: await giftRows(w, st.gifts ?? []),
     ring: ringRows.map(([x, e]) => ({ w: x, coins: e.m.length, gave: e.gave, got: e.got, soldAfter: e.soldAfter, withMain: e.withMain, money: moneyWith(x) })),
   };
+}
+
+// handouts it received, with how much SOL it then sold that coin for (from its saved history)
+async function giftRows(w: string, gifts: any[]) {
+  if (!gifts.length) return [];
+  const rows: any[] = await sql!.query(`SELECT mint, sol FROM ${T}_coins WHERE wallet = $1 AND mint = ANY($2)`, [w, gifts.map((g) => g.mint)]);
+  const sold = new Map(rows.map((r) => [r.mint, Number(r.sol)]));
+  return gifts.map((g) => ({ ...g, soldForSol: sold.get(g.mint) ?? 0 })).sort((a, b) => b.soldForSol - a.soldForSol);
 }
