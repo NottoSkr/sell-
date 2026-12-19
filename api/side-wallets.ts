@@ -59,7 +59,11 @@ async function historyPages(addr: string, opts: Record<string, unknown>, pages: 
   return all;
 }
 const keyOf = (k: any): string => (typeof k === "string" ? k : k?.pubkey ?? "");
+// signed(tx, x): x signed it. Don't require x to pay the fee: gasless swaps (Jupiter Ultra and others)
+// have a relayer pay it, which hid most of a wallet's trades.
+const signed = (tx: any, x: string): boolean => signersOf(tx).includes(x);
 const payer = (tx: any): string => keyOf(tx?.transaction?.message?.accountKeys?.[0]);
+const signersOf = (tx: any): string[] => (tx?.transaction?.message?.accountKeys ?? []).filter((k: any) => typeof k === "object" && k?.signer).map((k: any) => k.pubkey);
 const when = (tx: any): number => (tx?.blockTime ?? 0) * 1000;
 
 // per owner, per mint: how many tokens they gained (+) or lost (-) in this transaction
@@ -94,7 +98,7 @@ async function findBuys(w: string) {
   const sells = new Map<string, number[]>();   // mint -> times this wallet sold it
   const note = (mint: string, b: Buy) => { const x = buys.get(mint); if (!x || b.slot < x.slot) buys.set(mint, b); };
   const read = (tx: any) => {
-    if (payer(tx) !== w) return;
+    if (!signed(tx, w)) return;
     for (const [mint, d] of deltas(tx).get(w) ?? []) {
       if (BASE.has(mint)) continue;
       if (d > 0) note(mint, { mint, slot: tx.slot, at: when(tx) });
@@ -116,9 +120,9 @@ async function findBuys(w: string) {
       got.forEach(read);
     }));
   }
-  const signedRecent = recent.filter((tx) => payer(tx) === w).length;
+  const signedRecent = recent.filter((tx) => signed(tx, w)).length;
   const oldest = (l: any[]) => (l.length ? when(l[l.length - 1]) : null);
-  const signedOut = out.filter((tx) => payer(tx) === w).length;
+  const signedOut = out.filter((tx) => signed(tx, w)).length;
   return { buys, sells, scan: { recent: recent.length, signedRecent, recentFrom: oldest(recent), sellTx: out.length, signedOut, sellsFrom: oldest(out) } };
 }
 
@@ -137,9 +141,8 @@ async function check(w: string) {
       checked++;
       const sold = new Set<string>();
       const got = new Map<string, number>();
-      for (const tx of list) {
-        const p = payer(tx);
-        if (!p || p === w) continue;
+      for (const tx of list) for (const p of signersOf(tx)) {
+        if (p === w) continue;
         const d = deltas(tx).get(p)?.get(b.mint) ?? 0;
         if (d > 0 && !got.has(p)) got.set(p, tx.slot);
         if (d < 0) sold.add(p);
@@ -169,7 +172,7 @@ async function check(w: string) {
       const mine1 = mySell(b);
       let their1 = Infinity;
       for (const tx of hist) {
-        if (payer(tx) !== x) continue;
+        if (!signed(tx, x)) continue;
         const d = deltas(tx).get(x)?.get(mint) ?? 0;
         if (d < 0 && when(tx) >= b.at) their1 = Math.min(their1, when(tx));
       }

@@ -460,10 +460,13 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
 // for the owner: tap 🔒 Owner at the bottom of the card, type the DEEP_KEY set in Vercel once, and the phone
 // remembers it (coinfyi.xyz/?deepkey=<key> does the same from a browser).
 type FullSuspect = Suspect & { money: string[]; trail: Hop[] };
+type Gift = { mint: string; symbol: string | null; from: string; pct: number; amount: number; at: number; soldForSol: number; sig: string | null };
+const sol = (n: number) => `${n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(1)} SOL`;
+const who = (w: string) => nameOf(w) ?? `${w.slice(0, 4)}…${w.slice(-4)}`;
 type FullJob = {
   status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; error: string | null; credits: number;
   progress: { tradesRead: number; backTo: number | null; coinsChecked: number; coinsToCheck: number | null; coinsSold: number | null };
-  result: null | { at: number; coverage: { from: number | null; ownTrades: number; coinsSold: number; months: number; coinsChecked: number }; origin: Hop[]; suspects: FullSuspect[] };
+  result: null | { at: number; coverage: { from: number | null; ownTrades: number; coinsSold: number; months: number; coinsChecked: number }; origin: Hop[]; suspects: FullSuspect[]; gifts?: Gift[] };
 };
 const deepKey = () => { try { return localStorage.getItem("deepKey"); } catch { return null; } };
 if (typeof window !== "undefined") {
@@ -535,40 +538,62 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
         </div>
       )}
       {job?.status === "failed" && <p className="mt-3 text-xs text-red-300">The scan stopped after repeated errors{job.error ? ` (${job.error})` : ""}.{key ? " Tap Scan again." : ""}</p>}
-      {res && job?.status === "done" && (
-        <div className="mt-3 space-y-2">
-          <p className={`text-sm font-semibold ${strong.length ? "text-red-200" : shown.length ? "text-amber-200" : "text-emerald-200"}`}>
-            {strong.length
-              ? `${strong.length} wallet${strong.length === 1 ? "" : "s"} tied to it by money, ${shown.length} to look at.`
-              : shown.length ? `No money link found. ${shown.length} wallet${shown.length === 1 ? "" : "s"} keep trading alongside it.`
-              : "No side wallets found across its whole history."}
+      {res && job?.status === "done" && (() => {
+        const gifts = [...(res.gifts ?? [])].sort((a, b) => b.pct - a.pct);
+        const medium = shown.filter((s) => s.strength === "medium");
+        const red = gifts.length + strong.length;
+        return (
+        <div className="mt-3 space-y-3">
+          <p className={`text-sm font-semibold ${red ? "text-red-200" : medium.length ? "text-amber-200" : "text-emerald-200"}`}>
+            {res.coverage.coinsSold === 0 ? "This wallet barely trades coins, so there's nothing to check."
+              : red ? [gifts.length ? `Got ${gifts.length} coin${gifts.length === 1 ? "" : "s"} for free` : null, strong.length ? `${strong.length} wallet${strong.length === 1 ? "" : "s"} tied to it by money` : null].filter(Boolean).join(" and ") + "."
+              : medium.length ? "No proof of insiders, but some wallets keep getting out right before it."
+              : "Nothing sketchy found in its whole history."}
           </p>
           <p className="text-[12px] text-zinc-400">
-            Covers {res.coverage.ownTrades.toLocaleString()} of its own trades{res.coverage.from ? ` back to its first on ${day(res.coverage.from)}` : ""}: {res.coverage.coinsSold.toLocaleString()} coins sold, the biggest {res.coverage.coinsChecked} checked across {res.coverage.months} month{res.coverage.months === 1 ? "" : "s"}.
+            Read all {res.coverage.ownTrades.toLocaleString()} of its trades{res.coverage.from ? `, back to its first on ${day(res.coverage.from)}` : ""}. Looked closely at its {res.coverage.coinsChecked} biggest coins, spread over {res.coverage.months} month{res.coverage.months === 1 ? "" : "s"}.
           </p>
-          {shown.map((s) => {
-            const why = [
-              `bought in the same block on ${s.together} coins`,
-              s.compared ? `sold first on ${s.soldFirst} of ${s.compared}` : null,
-              ...s.money,
-            ].filter(Boolean).join(" · ");
-            return (
-              <button key={s.w} onClick={() => onWallet(s.w)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${s.strength === "strong" ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${s.strength === "strong" ? "bg-red-400" : "bg-amber-400"}`} />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-mono text-[13px] text-zinc-100">{KOLS[s.w]?.name ?? `${s.w.slice(0, 4)}…${s.w.slice(-4)}`}</span>
-                  <span className="block text-[12px] leading-snug text-zinc-300">{why}</span>
-                </span>
-                <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
-              </button>
-            );
-          })}
-          {copiers.length > 0 && <p className="text-[12px] text-zinc-400">{copiers.length} fast copy bot{copiers.length === 1 ? "" : "s"} left out: they buy in its block but always sell after it.</p>}
+
+          {gifts.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-red-300">🚩 Got coins for free, then sold</p>
+              <p className="text-[12px] text-zinc-400">Someone sent it a big chunk of a coin and it paid nothing. Devs do this to get big accounts to push their coin, and coins named after a trader often start this way. Either way, it got the supply for free.</p>
+              {gifts.map((g) => (
+                <div key={g.mint + g.at} className="rounded-xl bg-red-400/10 px-3 py-2.5 ring-1 ring-inset ring-red-400/30">
+                  <p className="text-[13px] leading-snug text-zinc-100">
+                    Got <b>{g.pct >= 1 ? Math.round(g.pct) : g.pct.toFixed(1)}%</b> of{" "}
+                    <button onClick={() => openCoin(g.mint)} className="font-semibold text-amber-200 underline">{g.symbol ? `$${g.symbol}` : `${g.mint.slice(0, 4)}…`}</button>{" "}
+                    free from <button onClick={() => onWallet(g.from)} className="font-mono text-amber-200 underline">{who(g.from)}</button>
+                    {g.soldForSol > 0 ? <>. It sold <b>{sol(g.soldForSol)}</b> of this coin in total</> : null}.
+                  </p>
+                  <p className="text-[11px] text-zinc-400">{day(g.at)}{g.sig ? <> · <a href={`https://solscan.io/tx/${g.sig}`} target="_blank" rel="noreferrer" className="underline">see the transaction</a></> : null}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {strong.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-red-300">🚩 Wallets tied to it by money</p>
+              <p className="text-[12px] text-zinc-400">They trade the same coins at the same time, and money moves between them. Likely the same person or crew.</p>
+              {strong.map((s) => <Row key={s.w} s={s} red onWallet={onWallet} />)}
+            </div>
+          )}
+
+          {medium.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">⚠️ Wallets that keep selling first</p>
+              <p className="text-[12px] text-zinc-400">They buy the same coins in the same second, then get out before it. No money link found, so this could be a fast bot. Worth a look, not proof.</p>
+              {medium.map((s) => <Row key={s.w} s={s} onWallet={onWallet} />)}
+            </div>
+          )}
+
+          {copiers.length > 0 && <p className="text-[12px] text-zinc-400">{copiers.length} copy bot{copiers.length === 1 ? "" : "s"} left out: they buy with it but always sell after it, which is just copy-trading.</p>}
           {!key && <OwnerLock inline />}
-          <p className="text-[11px] text-zinc-500">Red = a money link: SOL sent between them, the same deposit address, or the same private funder (exchanges and busy hubs never count). Yellow = keeps buying in its exact block and selling first, but no money link, which fast bots can do too. A lead, not proof. From Helius, finished {new Date(res.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+          <p className="text-[11px] text-zinc-500">Exchanges and busy hubs never count as a money link, since thousands of strangers use them. From Helius, finished {new Date(res.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
@@ -613,5 +638,31 @@ function OwnerLock({ inline }: { inline?: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+// one wallet in the full scan, in plain words
+function Row({ s, red, onWallet }: { s: FullSuspect; red?: boolean; onWallet: (w: string) => void }) {
+  const plain = (m: string) => m
+    .replace("sent SOL to each other", "they sent SOL to each other")
+    .replace("same deposit address", "they cash out to the same exchange account")
+    .replace("sent SOL to the same private wallet", "both send SOL to the same private wallet")
+    .replace("same money source", "funded from the same private wallet")
+    .replace("funded by this wallet", "this wallet paid for it")
+    .replace("funded this wallet", "it paid for this wallet");
+  const lines = [
+    `Bought the same coin in the same second ${s.together} times`,
+    s.compared ? `sold before it ${s.soldFirst} of ${s.compared} times` : null,
+    ...s.money.map(plain),
+  ].filter(Boolean).join(" · ");
+  return (
+    <button onClick={() => onWallet(s.w)}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${red ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
+      <span className="min-w-0 flex-1">
+        <span className="block font-mono text-[13px] text-zinc-100">{who(s.w)}</span>
+        <span className="block text-[12px] leading-snug text-zinc-300">{lines}</span>
+      </span>
+      <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
+    </button>
   );
 }
