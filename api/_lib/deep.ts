@@ -293,8 +293,9 @@ async function finish(w: string, st: any) {
   const moneyWith = (x: string) => {
     const why: string[] = [];
     const t = trails.get(x) ?? [];
+    // exchanges and busy hubs fund thousands of strangers, so those never count as a link
     if (t.some((h) => h.addr === w)) why.push("funded by this wallet");
-    if (mine.some((h) => h.addr === x)) why.push("funded this wallet");
+    if (mine.some((h) => h.addr === x && linkable(h))) why.push("funded this wallet");
     const shared = t.find((h) => linkable(h) && myTrail.has(h.addr)); if (shared) why.push(`same money source ${shared.addr.slice(0, 4)}…`);
     for (const l of cash?.links ?? []) if ((l.a === x && l.b === w) || (l.b === x && l.a === w)) why.push(l.direct ? "sent SOL to each other" : l.deposit ? "same deposit address" : "sent SOL to the same private wallet");
     return [...new Set(why)];
