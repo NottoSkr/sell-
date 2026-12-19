@@ -5,7 +5,7 @@
 // The once-a-minute cron (api/cron/deep.ts) does the actual work in the background.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sql } from "./_lib/db.js";
-import { peek, holdings, getJob, startJob, creditsUsed, nextJob, tick, MONTH_CAP } from "./_lib/deep.js";
+import { peek, holdings, relink, getJob, startJob, creditsUsed, nextJob, tick, MONTH_CAP } from "./_lib/deep.js";
 
 export const maxDuration = 300;
 
@@ -20,11 +20,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Paste a Solana wallet address." });
   if (req.query.holds && process.env.VERCEL_ENV !== "production") return res.status(200).json(await holdings(w));
+  // preview-only: find wallets by address start in a finished scan's working data (to check against a known case)
+  if (req.query.find && process.env.VERCEL_ENV !== "production") {
+    const job = await getJob(w); const st: any = job?.state ?? {};
+    const pre = String(req.query.find).split(",");
+    const hits: any = {};
+    for (const [k, bag] of [["sameBlock", st.co], ["early", st.early], ["ring", st.ring]] as const)
+      for (const [x, v] of Object.entries((bag ?? {}) as Record<string, any>)) if (pre.some((p) => x.startsWith(p))) hits[x] = { ...(hits[x] ?? {}), [k]: v.m?.length ?? v };
+    const { originChain } = await import("./_lib/funders.js");
+    const { isHub } = await import("./_lib/funders.js");
+    for (const x of Object.keys(hits)) hits[x].trail = (await originChain(x).catch(() => [])).map((h: any) => `${h.addr.slice(0, 6)}${h.hub ? "(hub)" : ""}${h.name ? `(${h.name})` : ""}`), hits[x].busy = await isHub(x).catch(() => "err");
+    return res.status(200).json({ hits, earlyWallets: Object.keys(st.early ?? {}).length, coWallets: Object.keys(st.co ?? {}).length });
+  }
   if (req.query.peek && process.env.VERCEL_ENV !== "production") return res.status(200).json(await peek(w, req.query.mint ? String(req.query.mint) : undefined));
   if (!sql) return res.status(503).json({ error: "Database not connected." });
   // previews can be driven from a plain link for testing: ?start=1 starts, ?step=1 runs one step
   const preview = process.env.VERCEL_ENV !== "production";
-  if (req.method === "POST" || (preview && (req.query.start || req.query.step))) {
+  if (req.method === "POST" || (preview && (req.query.start || req.query.step || req.query.relink))) {
     // live site: open to everyone only once DEEP_OPEN is set; until then only the owner's key (DEEP_KEY) works
     const k = process.env.DEEP_KEY;
     const owner = !!k && req.headers["x-deep-key"] === k;
@@ -32,7 +44,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!open) return res.status(403).json({ error: "Full-history scans aren't open yet." });
     if ((await creditsUsed()) >= MONTH_CAP) return res.status(429).json({ error: "Full-history scans are used up for this month." });
     // previews have no cron, so ?step=1 runs one step by hand for testing
-    if (req.query.step && process.env.VERCEL_ENV !== "production") {
+    if (req.query.relink && process.env.VERCEL_ENV !== "production") await relink(w);
+    if ((req.query.step || req.query.relink) && process.env.VERCEL_ENV !== "production") {
       const j = await nextJob(w);
       if (!j || j.wallet !== w) return res.status(409).json({ error: "Not this wallet's turn, or it's locked." });
       return res.status(200).json(view(await tick(j)));

@@ -459,7 +459,7 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
 // Anyone can see a finished scan. Starting one costs Helius credits, so on the live site the button only shows
 // for the owner: tap 🔒 Owner at the bottom of the card, type the DEEP_KEY set in Vercel once, and the phone
 // remembers it (coinfyi.xyz/?deepkey=<key> does the same from a browser).
-type FullSuspect = Suspect & { money: string[]; trail: Hop[] };
+type FullSuspect = Suspect & { money: string[]; trail: Hop[]; patterns?: string[]; early?: number; leadSec?: number | null; sentSol?: number };
 type Hold = { coins: number; medianMin: number; under5MinPct: number; neverSold: number };
 const span = (m: number) => m < 1 ? `${Math.max(1, Math.round(m * 60))} seconds` : m < 60 ? `${Math.round(m)} minute${Math.round(m) === 1 ? "" : "s"}` : m < 2880 ? `${Math.round(m / 60)} hours` : `${Math.round(m / 1440)} days`;
 type Gift = { mint: string; symbol: string | null; from: string; pct: number; amount: number; at: number; soldForSol: number; sig: string | null };
@@ -590,7 +590,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
           {strong.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-[12px] font-semibold uppercase tracking-wider text-red-300">🚩 Wallets tied to it by money</p>
-              <p className="text-[12px] text-zinc-400">They trade the same coins at the same time, and money moves between them. Likely the same person or crew.</p>
+              <p className="text-[12px] text-zinc-400">Money or keys tie them to this wallet: SOL sent between them, the same exchange account, a transaction both signed, or leftover SOL swept back to it. Likely the same person or crew.</p>
               {strong.map((s) => <Row key={s.w} s={s} red onWallet={onWallet} />)}
             </div>
           )}
@@ -598,7 +598,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
           {medium.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-[12px] font-semibold uppercase tracking-wider text-amber-300">⚠️ Wallets that keep selling first</p>
-              <p className="text-[12px] text-zinc-400">They buy the same coins in the same second, then get out before it. No money link found, so this could be a fast bot. Worth a look, not proof.</p>
+              <p className="text-[12px] text-zinc-400">They buy the same coins at the same moment or seconds before it, then get out first. No money link found, so this could be a fast bot. Worth a look, not proof.</p>
               {medium.map((s) => <Row key={s.w} s={s} onWallet={onWallet} />)}
             </div>
           )}
@@ -656,7 +656,7 @@ function OwnerLock({ inline }: { inline?: boolean }) {
   );
 }
 
-// one wallet in the full scan, in plain words
+// one wallet in the full scan, in plain words. Money reasons can carry a receipt ("reason|signature").
 function Row({ s, red, onWallet }: { s: FullSuspect; red?: boolean; onWallet: (w: string) => void }) {
   const plain = (m: string) => m
     .replace("sent SOL to each other", "they sent SOL to each other")
@@ -665,19 +665,35 @@ function Row({ s, red, onWallet }: { s: FullSuspect; red?: boolean; onWallet: (w
     .replace("same money source", "funded from the same private wallet")
     .replace("funded by this wallet", "this wallet paid for it")
     .replace("funded this wallet", "it paid for this wallet");
-  const lines = [
-    `Bought the same coin in the same second ${s.together} times`,
+  const trades = [
+    s.sameBlock ? `Bought the same coin in the same block ${s.sameBlock} times` : null,
+    s.early && s.leadSec != null ? `bought ${s.early} of its coins about ${s.leadSec} seconds before it did` : null,
     s.compared ? `sold before it ${s.soldFirst} of ${s.compared} times` : null,
-    ...s.money.map(plain),
+    !s.sameBlock && !s.early && s.together ? `trades ${s.together} of the same coins` : null,
   ].filter(Boolean).join(" · ");
+  const money = s.money.map((m) => { const [text, sig] = m.split("|"); return { text: plain(text), sig }; });
   return (
-    <button onClick={() => onWallet(s.w)}
-      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 ring-inset active:bg-white/[0.06] ${red ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
-      <span className="min-w-0 flex-1">
-        <span className="block font-mono text-[13px] text-zinc-100">{who(s.w)}</span>
-        <span className="block text-[12px] leading-snug text-zinc-300">{lines}</span>
-      </span>
-      <span className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10">Open ›</span>
-    </button>
+    <div className={`rounded-xl px-3 py-2.5 ring-1 ring-inset ${red ? "bg-red-400/10 ring-red-400/30" : "bg-amber-400/[0.07] ring-amber-400/25"}`}>
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block font-mono text-[13px] text-zinc-100">{who(s.w)}</span>
+          {trades && <span className="block text-[12px] leading-snug text-zinc-300">{trades}</span>}
+        </span>
+        <button onClick={() => onWallet(s.w)}
+          className="shrink-0 rounded-full bg-white/[0.06] px-2.5 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-inset ring-white/10 active:bg-white/10">Open ›</button>
+      </div>
+      {money.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[12px] leading-snug text-red-100">
+          {money.map((m) => (
+            <li key={m.text}>💸 {m.text}{m.sig ? <> · <a href={`https://solscan.io/tx/${m.sig}`} target="_blank" rel="noreferrer" className="underline">receipt</a></> : null}</li>
+          ))}
+        </ul>
+      )}
+      {(s.patterns ?? []).length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-[11px] leading-snug text-zinc-400">
+          {(s.patterns ?? []).map((p) => <li key={p}>• {p}</li>)}
+        </ul>
+      )}
+    </div>
   );
 }

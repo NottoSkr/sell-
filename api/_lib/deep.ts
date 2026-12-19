@@ -13,7 +13,8 @@
 // everyone uses always have room left.
 import { sql } from "./db.js";
 import { originChain, type Hop } from "./funders.js";
-import { cashLinks } from "./cashout.js";
+import { cashLinks, sendsOf } from "./cashout.js";
+import { isHub, EXCHANGES } from "./funders.js";
 
 export const MONTH_CAP = 500_000;   // Helius credits deep scans may use per month (Free plan has 1,000,000)
 const PICK_MAX = 240;               // coins checked per wallet, spread across its whole history
@@ -263,7 +264,8 @@ export async function tick(job: Job) {
     }
 
     // 4. links: who keeps showing up, and is there money between them
-    if (job.phase === "links" && timeLeft()) {
+    // the last step makes many lookups, so it only starts at the top of a fresh step
+    if (job.phase === "links" && Date.now() - t0 < 30_000) {
       job.result = await finish(w, st);
       job.phase = "done"; job.status = "done";
     }
@@ -298,10 +300,29 @@ async function checkCoin(w: string, mint: string, st: any) {
       st.gifts.push({ mint, from, amount: d.get(w)?.get(mint) ?? 0, at: when(buyTx), sig: buyTx.transaction?.signatures?.[0] ?? null });
     }
   }
-  const [exact, wide] = await Promise.all([
+  const [exact, wide, early] = await Promise.all([
     page(mint, { sortOrder: "asc", limit: 300, filters: { slot: { gte: slot - 1, lte: slot } } }).then((r) => r.list).catch(() => [] as any[]),
     page(mint, { sortOrder: "desc", limit: 1000, filters: { slot: { gte: slot - 300, lte: slot + 150 } } }).then((r) => r.list).catch(() => [] as any[]),
+    // the ~60 seconds before its buy, nearest first: side wallets usually get in seconds ahead (Anglio: ~20s)
+    page(mint, { sortOrder: "desc", limit: 200, filters: { slot: { gte: slot - 150, lte: slot - 2 } } }).then((r) => r.list).catch(() => [] as any[]),
   ]);
+  // early buyers: bought in the minute before it, and didn't sell inside that same minute (that's a bot flip)
+  {
+    const t0 = when(buyTx); const firstBuy = new Map<string, number>(); const flip = new Set<string>();
+    for (const tx of early) for (const p of signersOf(tx)) {
+      if (p === w) continue;
+      const d = deltas(tx).get(p)?.get(mint) ?? 0;
+      if (d > 0) firstBuy.set(p, Math.min(firstBuy.get(p) ?? Infinity, when(tx)));
+      if (d < 0) flip.add(p);
+    }
+    st.early ??= {};
+    for (const [p, t] of firstBuy) {
+      if (flip.has(p) || !(t <= t0)) continue;
+      const e = st.early[p] ?? { m: [], lead: 0 };
+      if (!e.m.includes(mint)) { e.m.push(mint); e.lead += (t0 - t) / 1000; }
+      st.early[p] = e;
+    }
+  }
   // co-buyers: bought in the same block or the one before (not bots that bought and sold around it)
   const got = new Map<string, number>(); const flipped = new Set<string>();
   for (const tx of exact) for (const p of signersOf(tx)) {
@@ -337,6 +358,52 @@ async function checkCoin(w: string, mint: string, st: any) {
 async function finish(w: string, st: any) {
   const coRows = Object.entries(st.co as Record<string, any>).filter(([, c]) => c.m.length >= 3)
     .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 8);
+  // early buyers on 3+ of its coins join the list (not already there as same-block buyers)
+  // Early buyers are crowded by sniper bots, so look wider: trace where the top 30 got their money (cheap), and
+  // bring in any that share a private funder with another early buyer (a crew set up together), plus the top 6.
+  // Sniper bots trade thousands of coins a day; side wallets mostly trade this wallet's coins. Drop the busy
+  // ones first (1,000+ transactions in 3 days = a bot), from the top 100, and trace the top 60 that are left.
+  const earlyPool = Object.entries((st.early ?? {}) as Record<string, any>).filter(([x, e]) => e.m.length >= 3 && !coRows.some(([y]) => y === x))
+    .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 100);
+  const busy = new Set<string>();
+  for (let i = 0; i < earlyPool.length; i += 5) {
+    const part = earlyPool.slice(i, i + 5);
+    const got = await Promise.all(part.map(([x]) => isHub(x).catch(() => false)));
+    part.forEach(([x], j) => { if (got[j]) busy.add(x); });
+  }
+  const earlyAll = earlyPool.filter(([x]) => !busy.has(x)).slice(0, 60);
+  const trails = new Map<string, Hop[]>();
+  const traceAll = async (list: string[]) => {
+    const todo = list.filter((x) => !trails.has(x));
+    for (let i = 0; i < todo.length; i += 3) {
+      const part = todo.slice(i, i + 3);
+      const got = await Promise.all(part.map((x) => originChain(x).catch(() => [] as Hop[])));
+      part.forEach((x, j) => trails.set(x, got[j]));
+    }
+  };
+  await traceAll(earlyAll.map(([x]) => x));
+  // Side wallets often get their first SOL through an exchange, then top-ups for fees from a private wallet
+  // (Anglio's five each got 0.1888 SOL from the same one). So group by EVERY wallet that sent them SOL, not
+  // just the first.
+  const senders = new Map<string, Map<string, number>>();
+  const toRead = earlyAll.slice(0, 40).map(([x]) => x);
+  for (let i = 0; i < toRead.length; i += 4) {
+    const part = toRead.slice(i, i + 4);
+    const got = await Promise.all(part.map((x) => receivedFrom(x).catch(() => new Map<string, number>())));
+    part.forEach((x, j) => senders.set(x, got[j]));
+  }
+  const byFunder = new Map<string, string[]>();
+  const addTo = (f: string, x: string) => byFunder.set(f, [...new Set([...(byFunder.get(f) ?? []), x])]);
+  for (const [x] of earlyAll) for (const h of trails.get(x) ?? []) if (!h.hub && !h.name) addTo(h.addr, x);
+  for (const [x, m] of senders) for (const f of m.keys()) if (!EXCHANGES[f]) addTo(f, x);
+  // a sender shared by 2+ early buyers counts only if it's a private wallet, not an exchange or busy hub
+  const crews: [string, string[]][] = [];
+  for (const [f, ws] of [...byFunder].filter(([, ws]) => ws.length >= 2).sort((a, b) => b[1].length - a[1].length).slice(0, 15))
+    if (!(await isHub(f).catch(() => true))) crews.push([f, ws]);
+  const inCrew = new Set(crews.flatMap(([, ws]) => ws));
+  const earlyRows = earlyAll.filter(([x], i) => i < 6 || inCrew.has(x)).slice(0, 16)
+    .map(([x, e]) => [x, { m: e.m, before: e.m.length, same: 0 }] as [string, any]);
+  coRows.push(...earlyRows);
   const ringRows = Object.entries(st.ring as Record<string, any>).filter(([x, e]) => x !== w && (e.m.length >= 2 || e.withMain))
     .sort((a, b) => Number(b[1].withMain) - Number(a[1].withMain) || b[1].m.length - a[1].m.length).slice(0, 8);
   const myCoins: any[] = await sql!.query(`SELECT mint, first_at, buy_first FROM ${T}_coins WHERE wallet = $1`, [w]);
@@ -353,7 +420,7 @@ async function finish(w: string, st: any) {
   const mySale = new Map(myCoins.map((r) => [r.mint, Number(r.first_at)]));
 
   // sold first? from each suspect's own sells of the shared coins
-  const suspects = [];
+  const suspects: any[] = [];
   for (const [x, c] of coRows) {
     let soldFirst = 0, compared = 0;
     for (const mint of c.m.slice(0, 12)) {
@@ -364,16 +431,27 @@ async function finish(w: string, st: any) {
       if (t1 === Infinity && m1 === Infinity) continue;
       compared++; if (t1 < m1) soldFirst++;
     }
-    suspects.push({ w: x, together: c.m.length, before: c.before, sameBlock: c.same, soldFirst, compared });
+    const e = st.early?.[x];
+    suspects.push({ w: x, together: c.m.length, before: c.before, sameBlock: c.same, soldFirst, compared,
+      early: e ? e.m.length : 0, leadSec: e && e.m.length ? Math.round(e.lead / e.m.length) : null });
   }
+  // start from the money too: wallets it sent SOL to that also trade its coins (the reverse of the above)
+  const myMints = new Set(myCoins.map((r) => r.mint));
+  const sentTo = [...(await sendsOf(w).catch(() => new Map<string, number>()))].filter(([x]) => !EXCHANGES[x] && !suspects.some((s) => s.w === x))
+    .sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const moneyFirst: { w: string; sol: number; overlap: number }[] = [];
+  for (const [x, solSent] of sentTo) {
+    if (await isHub(x).catch(() => true)) continue;
+    const theirs = await page(x, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }).then((r) => r.list).catch(() => [] as any[]);
+    const mints = new Set<string>();
+    for (const tx of theirs) if (signed(tx, x)) for (const [m, d] of deltas(tx).get(x) ?? []) if (d < 0 && myMints.has(m)) mints.add(m);
+    if (mints.size >= 3) moneyFirst.push({ w: x, sol: solSent, overlap: mints.size });
+  }
+  for (const m of moneyFirst) suspects.push({ w: m.w, together: m.overlap, before: 0, sameBlock: 0, soldFirst: 0, compared: 0, early: 0, leadSec: null, sentSol: m.sol });
+
   // money: funding trails (exchanges never count), SOL between them, shared deposit addresses
   const people = [...new Set([w, ...suspects.map((s) => s.w), ...ringRows.slice(0, 4).map(([x]) => x)])];
-  const trails = new Map<string, Hop[]>();
-  for (let i = 0; i < people.length; i += 3) {
-    const part = people.slice(i, i + 3);
-    const got = await Promise.all(part.map((x) => originChain(x).catch(() => [] as Hop[])));
-    part.forEach((x, j) => trails.set(x, got[j]));
-  }
+  await traceAll(people);
   const linkable = (h: Hop) => !h.hub && !h.name;
   const mine = trails.get(w) ?? [];
   const myTrail = new Set(mine.filter(linkable).map((h) => h.addr));
@@ -388,20 +466,55 @@ async function finish(w: string, st: any) {
     for (const l of cash?.links ?? []) if ((l.a === x && l.b === w) || (l.b === x && l.a === w)) why.push(l.direct ? "sent SOL to each other" : l.deposit ? "same deposit address" : "sent SOL to the same private wallet");
     return [...new Set(why)];
   };
-  const rated = suspects.map((s) => {
-    const money = moneyWith(s.w);
+  // same-owner tells read from each wallet's own transactions (signed together, rent sent to the main wallet,
+  // main wallet opened its token accounts), plus two softer patterns (same exchange minutes apart, same bot tip)
+  const myTip = tipOf(await page(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }).then((r) => r.list).catch(() => [] as any[]), w);
+  const tells = new Map<string, Tells>();
+  for (let i = 0; i < suspects.length; i += 3) {
+    const part = suspects.slice(i, i + 3);
+    const got = await Promise.all(part.map((x) => tellsFor(x.w, w).catch(() => null)));
+    part.forEach((x, j) => { if (got[j]) tells.set(x.w, got[j]!); });
+  }
+  const proofOf = (x: string) => {
+    const t = tells.get(x); const why: string[] = [];
+    if (t?.cosign) why.push(`signed a transaction together with this wallet|${t.cosign}`);
+    if (t?.rent) why.push(`sent its leftover SOL back to this wallet when closing an account|${t.rent}`);
+    return why;
+  };
+  const patternsOf = (x: string) => {
+    const why: string[] = [];
+    const a = mine[0], b = (trails.get(x) ?? [])[0];
+    if (a?.name && b?.name && a.name === b.name && a.at && b.at && Math.abs(a.at - b.at) <= 10 * 60_000)
+      why.push(`both first funded from ${a.name}, ${Math.max(1, Math.round(Math.abs(a.at - b.at) / 60_000))} min apart`);
+    const crew = crews.find(([, ws]) => ws.includes(x));
+    if (crew) why.push(`funded from the same private wallet (${crew[0].slice(0, 4)}…) as ${crew[1].length - 1} other wallet${crew[1].length === 2 ? "" : "s"} that also buy before it`);
+    // paying to open someone's token account also happens when you send a stranger tokens, so it's a pattern only
+    if (tells.get(x)?.opened) why.push("this wallet paid to open one of its token accounts");
+    const t = tells.get(x)?.tip;
+    if (myTip && t && t === myTip) why.push(`uses the same unusual trading tip (${(t / 1e9).toFixed(6)} SOL)`);
+    return why;
+  };
+  const rated = suspects.map((s: any) => {
+    const money = [...moneyWith(s.w), ...proofOf(s.w), ...(s.sentSol ? [`this wallet sent it ${s.sentSol.toFixed(1)} SOL`] : [])];
+    const patterns = patternsOf(s.w);
     const strength = money.length ? "strong" : s.together >= 3 && s.soldFirst >= 1 ? "medium" : s.soldFirst === 0 && s.before === 0 ? "copy" : "weak";
-    return { ...s, money, strength, trail: trails.get(s.w) ?? [] };
+    return { ...s, money, patterns, strength, trail: trails.get(s.w) ?? [] };
   });
   // second pass: money from (or to) a wallet already tied to this one ties it in too, e.g. a wallet funded by
   // a launch wallet that trades with the main wallet
   const tied = new Set(rated.filter((s) => s.strength === "strong").map((s) => s.w));
   for (const s of rated) {
     if (s.strength === "strong") continue;
-    const via = s.trail.find((h) => linkable(h) && tied.has(h.addr));
+    const via = s.trail.find((h: Hop) => linkable(h) && tied.has(h.addr));
     const back = [...tied].find((t) => (trails.get(t) ?? []).some((h) => h.addr === s.w));
+    const sib = [...tied].find((t) => (trails.get(t) ?? []).some((h) => linkable(h) && s.trail.some((g: Hop) => g.addr === h.addr)));
     if (via) s.money = [`funded by ${via.addr.slice(0, 4)}…, which is tied to this wallet`];
     else if (back) s.money = [`funded ${back.slice(0, 4)}…, which is tied to this wallet`];
+    else if (sib) s.money = [`same private funder as ${sib.slice(0, 4)}…, which is tied to this wallet`];
+    else {
+      const crew = crews.find(([, ws]) => ws.includes(s.w) && ws.some((x) => x !== s.w && tied.has(x)));
+      if (crew) s.money = [`the same private wallet (${crew[0].slice(0, 4)}…) sent SOL to it and to ${crew[1].find((x) => x !== s.w && tied.has(x))!.slice(0, 4)}…, which is tied to this wallet`];
+    }
     if (s.money.length) s.strength = "strong";
   }
   return {
@@ -478,4 +591,78 @@ export async function holdings(w: string) {
   }
   return { lamports: bal?.value ?? bal, owner: info?.value?.owner ?? null, dataLen: info?.value?.data?.[0]?.length ?? null,
     tokens: list(tok), tokens2022: list(tok22), linkedAccounts: owned };
+}
+
+// ---------- same-owner tells ----------
+// Jito tip accounts: bots and terminals pay a tip here to land trades fast; the amount is a setting
+const JITO = new Set([
+  "96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5", "HFqU5x63VTqvQss8hp11i4wVV8bD44PvwucfZ2bU7gRe",
+  "Cw8CFyM9FkoMi7K7Crf6HNQqf4uEMzpKw6QNghXLvLkY", "ADaUMid9yfUytqMBgopwjb2DTLSokTSzL1zt6iGPaS49",
+  "DfXygSm4jCyNCybVYYK6DwvWqjKee8pbDmJGcLWNDXjh", "ADuUkR4vqLUMWXxW9gh6D6L8pMSawimctcNZ5pGwDcEt",
+  "DttWaMuVvTiduZRnguLF7jNxTgiMBZ1hyAumKUiL2KRL", "3AVi9Tg9Uo68tJfuvoKvqKNWKkC5wPdSSdeBnizKZ6jT",
+]);
+type Tells = { cosign: string | null; rent: string | null; opened: string | null; tip: number | null };
+// every parsed instruction in a transaction, the top-level ones and the ones programs made
+const allIx = (tx: any): any[] => [
+  ...(tx?.transaction?.message?.instructions ?? []),
+  ...((tx?.meta?.innerInstructions ?? []) as any[]).flatMap((g) => g.instructions ?? []),
+];
+// its usual Jito tip, only if it's an unusual number (round defaults like 0.001 SOL are shared by thousands)
+function tipOf(list: any[], x: string): number | null {
+  const n = new Map<number, number>();
+  for (const tx of list) {
+    if (!signed(tx, x)) continue;
+    for (const i of allIx(tx)) {
+      const info = i.parsed?.info;
+      if (i.parsed?.type === "transfer" && info?.source === x && JITO.has(info?.destination)) n.set(info.lamports, (n.get(info.lamports) ?? 0) + 1);
+    }
+  }
+  const top = [...n].sort((a, b) => b[1] - a[1])[0];
+  if (!top || top[1] < 5 || top[0] % 100_000 === 0) return null;
+  return top[0];
+}
+async function tellsFor(x: string, w: string): Promise<Tells> {
+  // its own sells (spam can't reach these) from both ends of its history
+  const opts = { limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } };
+  const [newest, oldest] = await Promise.all([
+    page(x, { sortOrder: "desc", ...opts }).then((r) => r.list).catch(() => [] as any[]),
+    page(x, { sortOrder: "asc", ...opts, limit: 300 }).then((r) => r.list).catch(() => [] as any[]),
+  ]);
+  const out: Tells = { cosign: null, rent: null, opened: null, tip: tipOf(newest, x) };
+  for (const tx of [...oldest, ...newest]) {
+    const sig = tx?.transaction?.signatures?.[0] ?? null;
+    const signers = signersOf(tx);
+    // both keys signed one transaction: one person holds both (gasless relayers don't count, they aren't w)
+    if (!out.cosign && signers.includes(x) && signers.includes(w)) out.cosign = sig;
+    for (const i of allIx(tx)) {
+      const info = i.parsed?.info; const type = i.parsed?.type;
+      if (!info) continue;
+      // closing one of its token accounts and sending the leftover SOL to the main wallet
+      if (!out.rent && type === "closeAccount" && info.destination === w && (info.owner === x || info.multisigOwner === x)) out.rent = sig;
+      // the main wallet paying to create its token account
+      if (!out.opened && (type === "create" || type === "createIdempotent") && info.source === w && info.wallet === x) out.opened = sig;
+    }
+  }
+  return out;
+}
+
+// preview-only: redo just the last step of a finished scan (after changing how it judges wallets)
+export async function relink(w: string) {
+  await setupTables();
+  await sql!.query(`UPDATE ${T}_jobs SET status = 'running', phase = 'links', result = NULL, lock_until = NULL WHERE wallet = $1 AND status = 'done'`, [w]);
+}
+
+// who sent this wallet SOL (at least 0.01), from its newest and oldest transactions
+async function receivedFrom(x: string): Promise<Map<string, number>> {
+  const [a, b] = await Promise.all([
+    page(x, { sortOrder: "desc", limit: 1000 }).then((r) => r.list).catch(() => [] as any[]),
+    page(x, { sortOrder: "asc", limit: 300 }).then((r) => r.list).catch(() => [] as any[]),
+  ]);
+  const out = new Map<string, number>();
+  for (const tx of [...a, ...b]) for (const i of allIx(tx)) {
+    const info = i.parsed?.info;
+    if (i.program === "system" && i.parsed?.type === "transfer" && info?.destination === x && info?.source && info.source !== x && info.lamports >= 1e7)
+      out.set(info.source, (out.get(info.source) ?? 0) + info.lamports / 1e9);
+  }
+  return out;
 }

@@ -50,6 +50,28 @@ const touchesTokens = (tx: any, w: string) => {
   return false;
 };
 
+const STABLES = new Set(["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"]);
+// dollar sends: it sent USDC/USDT to someone else and nothing else of its changed (not a swap). Read from tokens it
+// sent out, which spam can't reach. Bubblemaps' Anglio case: side wallets cashed out to the main's exchange account.
+async function stableSendsOf(w: string, into: Map<string, number>) {
+  const r: any = await rpc("getTransactionsForAddress", [w, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1,
+    sortOrder: "desc", limit: 1000, filters: { status: "succeeded", tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } } }]).catch(() => null);
+  for (const tx of list(r)) {
+    if (!(tx?.transaction?.message?.accountKeys ?? []).some((k: any) => typeof k === "object" && k.signer && k.pubkey === w)) continue;
+    const amt = (b: any) => Number(b?.uiTokenAmount?.uiAmountString ?? 0) || 0;
+    const delta = new Map<string, number>(); // "owner|mint" -> change
+    const pre = new Map<number, any>();
+    for (const b of tx?.meta?.preTokenBalances ?? []) pre.set(b.accountIndex, b);
+    for (const b of tx?.meta?.postTokenBalances ?? []) { const k = `${b.owner}|${b.mint}`; delta.set(k, (delta.get(k) ?? 0) + amt(b) - amt(pre.get(b.accountIndex))); pre.delete(b.accountIndex); }
+    for (const b of pre.values()) { const k = `${b.owner}|${b.mint}`; delta.set(k, (delta.get(k) ?? 0) - amt(b)); }
+    const mine = [...delta].filter(([k, d]) => k.startsWith(`${w}|`) && Math.abs(d) > 1e-9);
+    if (mine.length !== 1) continue; // a swap moves two of its tokens
+    const [k, d] = mine[0]; const mint = k.split("|")[1];
+    if (!STABLES.has(mint) || d > -5) continue; // at least $5
+    for (const [k2, d2] of delta) { const [owner, m2] = k2.split("|"); if (m2 === mint && owner !== w && d2 > 0) into.set(owner, (into.get(owner) ?? 0) + d2); }
+  }
+}
+
 // where this wallet sent plain SOL (at least 0.05), summed per address
 export async function sendsOf(w: string): Promise<Map<string, number>> {
   const [newest, oldest] = await Promise.all([page(w, "desc", 1000).catch(() => []), page(w, "asc", 1000).catch(() => [])]);
@@ -93,7 +115,12 @@ export async function cashLinks(wallets: string[]): Promise<{ links: CashLink[];
   const sends = new Map<string, Map<string, number>>();
   for (let i = 0; i < wallets.length; i += 4) {
     const part = wallets.slice(i, i + 4);
-    const got = await Promise.all(part.map((w) => sendsOf(w).catch(() => new Map<string, number>())));
+    // where it sends SOL, plus where it sends dollars (amounts aren't compared, only the addresses)
+    const got = await Promise.all(part.map(async (w) => {
+      const m = await sendsOf(w).catch(() => new Map<string, number>());
+      await stableSendsOf(w, m).catch(() => null);
+      return m;
+    }));
     part.forEach((w, j) => sends.set(w, got[j]));
   }
   const links: CashLink[] = [];
