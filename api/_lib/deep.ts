@@ -511,6 +511,10 @@ async function finish(w: string, st: any) {
     if (via) s.money = [`funded by ${via.addr.slice(0, 4)}…, which is tied to this wallet`];
     else if (back) s.money = [`funded ${back.slice(0, 4)}…, which is tied to this wallet`];
     else if (sib) s.money = [`same private funder as ${sib.slice(0, 4)}…, which is tied to this wallet`];
+    else {
+      const crew = crews.find(([, ws]) => ws.includes(s.w) && ws.some((x) => x !== s.w && tied.has(x)));
+      if (crew) s.money = [`the same private wallet (${crew[0].slice(0, 4)}…) sent SOL to it and to ${crew[1].find((x) => x !== s.w && tied.has(x))!.slice(0, 4)}…, which is tied to this wallet`];
+    }
     if (s.money.length) s.strength = "strong";
   }
   return {
