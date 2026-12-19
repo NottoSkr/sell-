@@ -428,11 +428,15 @@ async function giftRows(w: string, gifts: any[]) {
 
 // preview-only: what the wallet's latest transactions look like (who signed, whose tokens moved)
 export async function peek(w: string) {
-  const { list } = await page(w, { sortOrder: "desc", limit: 25 });
+  const { list } = await page(w, { sortOrder: "desc", limit: 8 });
   return list.map((tx) => ({
     sig: tx.transaction?.signatures?.[0]?.slice(0, 12), at: new Date(when(tx)).toISOString(),
     signers: signersOf(tx).map((x) => x.slice(0, 6)), signedByW: signed(tx, w), solW: +solIn(tx, w).toFixed(4),
     moved: [...deltas(tx)].map(([o, m]) => `${o.slice(0, 6)}:${[...m].map(([mint, d]) => `${mint.slice(0, 4)}${d > 0 ? "+" : ""}${+d.toFixed(2)}`).join(",")}`),
-    programs: [...new Set((tx.transaction?.message?.instructions ?? []).map((i: any) => (i.programId ?? "").slice(0, 6)))],
+    programs: [...new Set((tx.transaction?.message?.instructions ?? []).map((i: any) => i.programId ?? ""))],
+    // where this wallet sits in the transaction, and what the instructions that name it do
+    asKey: (tx.transaction?.message?.accountKeys ?? []).map(keyOf).indexOf(w),
+    named: (tx.transaction?.message?.instructions ?? []).filter((i: any) => (i.accounts ?? []).includes(w) || JSON.stringify(i.parsed ?? "").includes(w))
+      .map((i: any) => ({ program: i.programId, at: (i.accounts ?? []).indexOf(w), parsed: i.parsed?.type ?? null })),
   }));
 }
