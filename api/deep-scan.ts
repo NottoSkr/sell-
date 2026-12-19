@@ -12,6 +12,11 @@ export const maxDuration = 300;
 const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // ?check=1 with the x-deep-key header: does this phone hold the owner's key? (the 🔒 box uses it)
+  if (req.query.check) {
+    const k = process.env.DEEP_KEY;
+    return res.status(200).json({ ok: !!k && req.headers["x-deep-key"] === k });
+  }
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Paste a Solana wallet address." });
   if (!sql) return res.status(503).json({ error: "Database not connected." });

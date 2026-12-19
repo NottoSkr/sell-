@@ -457,7 +457,8 @@ function SideCheck({ w, onWallet }: { w: string; onWallet: (w: string) => void }
 
 // "Full history": the background scan (api/_lib/deep.ts) from this wallet's very first trade to today.
 // Anyone can see a finished scan. Starting one costs Helius credits, so on the live site the button only shows
-// for the owner: open coinfyi.xyz/?deepkey=<the DEEP_KEY set in Vercel> once on that phone to unlock it.
+// for the owner: tap 🔒 Owner at the bottom of the card, type the DEEP_KEY set in Vercel once, and the phone
+// remembers it (coinfyi.xyz/?deepkey=<key> does the same from a browser).
 type FullSuspect = Suspect & { money: string[]; trail: Hop[] };
 type FullJob = {
   status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; error: string | null; credits: number;
@@ -499,7 +500,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
     if (!r || !r.ok) { setErr(j?.error ?? "Couldn't start the scan."); return; }
     setJob(j); setNone(false);
   };
-  if (!job && !(none && key)) return null; // nothing to show anyone but the owner
+  if (!job && !(none && key)) return <OwnerLock />; // nothing to show anyone but the owner
   const p = job?.progress; const res = job?.result;
   const shown = res?.suspects.filter((s) => s.strength === "strong" || s.strength === "medium") ?? [];
   const strong = shown.filter((s) => s.strength === "strong");
@@ -563,7 +564,51 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
             );
           })}
           {copiers.length > 0 && <p className="text-[12px] text-zinc-400">{copiers.length} fast copy bot{copiers.length === 1 ? "" : "s"} left out: they buy in its block but always sell after it.</p>}
+          {!key && <OwnerLock inline />}
           <p className="text-[11px] text-zinc-500">Red = a money link: SOL sent between them, the same deposit address, or the same private funder (exchanges and busy hubs never count). Yellow = keeps buying in its exact block and selling first, but no money link, which fast bots can do too. A lead, not proof. From Helius, finished {new Date(res.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// 🔒 Owner: a password box that saves the owner's key on this phone. Checks it with the server first, so a
+// wrong password says so instead of silently doing nothing.
+function OwnerLock({ inline }: { inline?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [val, setVal] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const k = val.trim(); if (!k) return;
+    setBusy(true); setMsg(null);
+    const j = await fetch("/api/deep-scan?check=1", { headers: { "x-deep-key": k } }).then((r) => r.json()).catch(() => null);
+    setBusy(false);
+    if (!j?.ok) { setMsg(j ? "That password doesn't match." : "Couldn't check it. Try again."); return; }
+    try { localStorage.setItem("deepKey", k); } catch { setMsg("This phone won't save it (private mode?)."); return; }
+    location.reload();
+  };
+  return (
+    <div className={inline ? "pt-1" : "mt-4 flex flex-col items-end"}>
+      {!open ? (
+        <button onClick={() => setOpen(true)}
+          className="rounded-full bg-white/[0.05] px-3 py-1.5 text-xs font-semibold text-zinc-300 ring-1 ring-inset ring-white/10 active:bg-white/10">
+          🔒 Owner
+        </button>
+      ) : (
+        <div className="w-full rounded-xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.08]">
+          <p className="text-[13px] font-semibold text-zinc-200">Owner password</p>
+          <p className="mt-0.5 text-[12px] text-zinc-400">Unlocks full history scans on this phone.</p>
+          <div className="mt-2 flex gap-2">
+            <input type="password" value={val} onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()}
+              autoComplete="current-password" placeholder="Password"
+              className="min-w-0 flex-1 rounded-lg bg-zinc-900 px-3 py-2 text-sm text-zinc-100 ring-1 ring-inset ring-white/15 focus:outline-none focus:ring-emerald-400/60" />
+            <button onClick={save} disabled={busy || !val.trim()}
+              className="shrink-0 rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-zinc-950 active:bg-emerald-300 disabled:opacity-60">
+              {busy ? "Checking…" : "Unlock"}
+            </button>
+          </div>
+          {msg && <p className="mt-2 text-xs text-red-300">{msg}</p>}
         </div>
       )}
     </div>
