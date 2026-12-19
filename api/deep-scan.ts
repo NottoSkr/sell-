@@ -5,7 +5,7 @@
 // The once-a-minute cron (api/cron/deep.ts) does the actual work in the background.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { sql } from "./_lib/db.js";
-import { peek, getJob, startJob, creditsUsed, nextJob, tick, MONTH_CAP } from "./_lib/deep.js";
+import { peek, holdings, getJob, startJob, creditsUsed, nextJob, tick, MONTH_CAP } from "./_lib/deep.js";
 
 export const maxDuration = 300;
 
@@ -19,6 +19,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   const w = String(req.query.w ?? "").trim();
   if (!B58.test(w)) return res.status(400).json({ error: "Paste a Solana wallet address." });
+  if (req.query.holds && process.env.VERCEL_ENV !== "production") return res.status(200).json(await holdings(w));
   if (req.query.peek && process.env.VERCEL_ENV !== "production") return res.status(200).json(await peek(w));
   if (!sql) return res.status(503).json({ error: "Database not connected." });
   // previews can be driven from a plain link for testing: ?start=1 starts, ?step=1 runs one step
