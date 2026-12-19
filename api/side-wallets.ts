@@ -188,7 +188,7 @@ async function check(w: string) {
     // strong = a money link, the only thing that proves the same owner. Trading together and selling first
     // without one is "medium": fast snipers and copy bots can look like that too.
     const strength = money ? "strong"
-      : together >= 3 && (soldFirst >= 1 || c.before >= 1) ? "medium"
+      : together >= 3 && soldFirst >= 1 ? "medium"
       : together >= 3 && soldFirst === 0 && c.before === 0 ? "copy" : "weak";
     return { w: x, together, before: c.before, sameBlock: c.same, soldFirst, compared, fundedByMain, fundedMain, sameFunder: !!shared, sharedOrigin: shared, trail, strength };
   }));
