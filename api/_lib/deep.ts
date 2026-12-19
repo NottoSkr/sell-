@@ -301,7 +301,7 @@ async function finish(w: string, st: any) {
   };
   const rated = suspects.map((s) => {
     const money = moneyWith(s.w);
-    const strength = money.length ? "strong" : s.together >= 3 && (s.soldFirst >= 1 || s.before >= 1) ? "medium" : s.soldFirst === 0 && s.before === 0 ? "copy" : "weak";
+    const strength = money.length ? "strong" : s.together >= 3 && s.soldFirst >= 1 ? "medium" : s.soldFirst === 0 && s.before === 0 ? "copy" : "weak";
     return { ...s, money, strength, trail: trails.get(s.w) ?? [] };
   });
   return {
