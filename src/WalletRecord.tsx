@@ -576,7 +576,7 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
                 <div key={g.mint + g.at} className="rounded-xl bg-red-400/10 px-3 py-2.5 ring-1 ring-inset ring-red-400/30">
                   <p className="text-[13px] leading-snug text-zinc-100">
                     Got <b>{g.pct >= 1 ? Math.round(g.pct) : g.pct.toFixed(1)}%</b> of{" "}
-                    <button onClick={() => openCoin(g.mint)} className="font-semibold text-amber-200 underline">{g.symbol ? `$${g.symbol}` : `${g.mint.slice(0, 4)}…`}</button>{" "}
+                    <button onClick={() => openCoin(g.mint)} className="font-semibold text-amber-200 underline">{g.symbol ? `$${g.symbol.replace(/^\$+/, "")}` : `${g.mint.slice(0, 4)}…`}</button>{" "}
                     free from <button onClick={() => onWallet(g.from)} className="font-mono text-amber-200 underline">{who(g.from)}</button>
                     {g.soldForSol > 0 ? <>. It sold <b>{sol(g.soldForSol)}</b> of this coin in total</> : null}.
                   </p>
