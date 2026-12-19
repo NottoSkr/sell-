@@ -116,6 +116,14 @@ async function save(job: Job) {
   await addCredits(spent);
   spent = 0;
 }
+// saves progress mid-step (keeps the lock), so the app's progress line moves every few seconds
+async function checkpoint(job: Job, st: any) {
+  await sql!.query(`UPDATE deep_jobs SET status = 'running', phase = $2, state = $3, credits = credits + $4, updated = now(), error = NULL WHERE wallet = $1`,
+    [job.wallet, job.phase, JSON.stringify(st), spent]);
+  await addCredits(spent);
+  spent = 0;
+}
+
 // the next job to work on: one running or queued, oldest update first. Claimed with a 5-minute lock so two
 // cron runs never work the same wallet at once (the lock is cleared when the step saves).
 export async function nextJob(): Promise<Job | null> {
@@ -165,6 +173,7 @@ export async function tick(job: Job) {
         }
         st.token = token;
         if (!token || list.length < 1000) { job.phase = "pick"; break; }
+        await checkpoint(job, st);
       }
     }
 
@@ -190,6 +199,7 @@ export async function tick(job: Job) {
         const batch = st.picked.slice(st.idx, st.idx + 3);
         await Promise.all(batch.map((mint: string) => checkCoin(w, mint, st).catch(() => null)));
         st.idx += batch.length;
+        if (st.idx % 15 === 0) await checkpoint(job, st);
       }
       if (st.idx >= st.picked.length) job.phase = "links";
     }

@@ -486,10 +486,10 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
     const j = await r.json(); if (j.error) throw new Error(j.error); setNone(false); setJob(j);
   }).catch(() => setErr("Couldn't load the full-history scan."));
   useEffect(() => { load(); }, [w]);
-  // while it's working, check again every 15 seconds
+  // while it's working, check again every 8 seconds
   useEffect(() => {
     if (!job || job.status === "done" || job.status === "failed") return;
-    const t = setInterval(load, 15000); return () => clearInterval(t);
+    const t = setInterval(load, 8000); return () => clearInterval(t);
   }, [job?.status]);
   const start = async () => {
     ev("Full history scan started", { kol: !!KOLS[w] });
@@ -525,7 +525,8 @@ function FullScan({ w, onWallet }: { w: string; onWallet: (w: string) => void })
         <div className="mt-3 space-y-1.5">
           <p className="text-sm font-semibold text-amber-200">
             {job!.status === "paused" ? "Paused: this month's scan budget is used up. It picks back up next month."
-              : job!.phase === "history" || job!.status === "queued" ? `Reading every trade… ${p.tradesRead.toLocaleString()} so far${p.backTo ? `, back to ${day(p.backTo)}` : ""}`
+              : job!.status === "queued" ? "Starting… the scan picks up within a minute."
+              : job!.phase === "history" ? `Reading every trade… ${p.tradesRead.toLocaleString()} so far${p.backTo ? `, back to ${day(p.backTo)}` : ""}`
               : job!.phase === "coins" ? `Checking coins across its whole history… ${p.coinsChecked} of ${p.coinsToCheck ?? "?"}`
               : "Tracing where the money went…"}
           </p>
