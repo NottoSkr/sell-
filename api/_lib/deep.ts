@@ -30,12 +30,13 @@ async function rpc(method: string, params: unknown) {
   const key = process.env.HELIUS_API_KEY;
   if (!key) throw new Error("HELIUS_API_KEY is not set");
   for (let tryNo = 0; ; tryNo++) {
+    // a timeout or a cut-off answer (big pages can be several MB) is retried like "too busy"
     const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(25000),
-    });
-    const j: any = r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
-    const busy = r.status === 429 || j.error?.code === 429 || j.error?.code === -32429;
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(45000),
+    }).catch(() => null);
+    const j: any = !r ? { error: { code: 429 } } : r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { code: 429, message: `Bad answer (HTTP ${r.status})` } }));
+    const busy = !r || r.status === 429 || j.error?.code === 429 || j.error?.code === -32429 || (r?.status ?? 0) >= 500;
     if (busy && tryNo < 5) { await new Promise((ok) => setTimeout(ok, 800 * 2 ** tryNo + Math.random() * 400)); continue; }
     if (j.error) throw new Error(j.error.message ?? "RPC error");
     // getTransactionsForAddress: 10 credits per 100 full transactions (10 minimum), 10 flat for signatures
