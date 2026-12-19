@@ -50,6 +50,9 @@ async function page(addr: string, opts: Record<string, unknown>) {
   return { list: (Array.isArray(r) ? r : r?.data ?? []) as any[], token: (Array.isArray(r) ? null : r?.paginationToken ?? null) as string | null };
 }
 const keyOf = (k: any): string => (typeof k === "string" ? k : k?.pubkey ?? "");
+// signed(tx, x): x signed it. Don't require x to pay the fee: gasless swaps (Jupiter Ultra and others)
+// have a relayer pay it, which hid most of a wallet's trades.
+const signed = (tx: any, x: string): boolean => signersOf(tx).includes(x);
 const payer = (tx: any): string => keyOf(tx?.transaction?.message?.accountKeys?.[0]);
 const when = (tx: any): number => (tx?.blockTime ?? 0) * 1000;
 const signersOf = (tx: any): string[] => (tx?.transaction?.message?.accountKeys ?? []).filter((k: any) => typeof k === "object" && k?.signer).map((k: any) => k.pubkey);
@@ -154,7 +157,7 @@ export async function tick(job: Job) {
           ...(st.token ? { paginationToken: st.token } : {}) });
         const agg = new Map<string, { sol: number; sells: number; first: number; last: number }>();
         for (const tx of list) {
-          if (payer(tx) !== w) continue;
+          if (!signed(tx, w)) continue;
           st.own++;
           for (const [mint, d] of deltas(tx).get(w) ?? []) {
             if (BASE.has(mint) || d >= 0) continue;
@@ -236,8 +239,8 @@ async function checkCoin(w: string, mint: string, st: any) {
   ]);
   // co-buyers: bought in the same block or the one before (not bots that bought and sold around it)
   const got = new Map<string, number>(); const flipped = new Set<string>();
-  for (const tx of exact) {
-    const p = payer(tx); if (!p || p === w) continue;
+  for (const tx of exact) for (const p of signersOf(tx)) {
+    if (p === w) continue;
     const d = deltas(tx).get(p)?.get(mint) ?? 0;
     if (d > 0 && !got.has(p)) got.set(p, tx.slot);
     if (d < 0) flipped.add(p);
@@ -281,7 +284,7 @@ async function finish(w: string, st: any) {
     for (const mint of c.m.slice(0, 12)) {
       const b = st.buys[mint]; if (!b) continue;
       const theirs = await page(x, { sortOrder: "asc", limit: 20, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out", mint } } }).then((r) => r.list).catch(() => [] as any[]);
-      const t1 = theirs.filter((tx) => payer(tx) === x && solIn(tx, x) > 0.001).map(when).filter((t) => t >= b.at).sort((a, b2) => a - b2)[0] ?? Infinity;
+      const t1 = theirs.filter((tx) => signed(tx, x) && solIn(tx, x) > 0.001).map(when).filter((t) => t >= b.at).sort((a, b2) => a - b2)[0] ?? Infinity;
       const m1 = mySale.get(mint) ?? Infinity;
       if (t1 === Infinity && m1 === Infinity) continue;
       compared++; if (t1 < m1) soldFirst++;
