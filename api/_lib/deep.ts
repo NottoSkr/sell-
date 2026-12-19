@@ -362,7 +362,7 @@ async function finish(w: string, st: any) {
   // Early buyers are crowded by sniper bots, so look wider: trace where the top 30 got their money (cheap), and
   // bring in any that share a private funder with another early buyer (a crew set up together), plus the top 6.
   // Sniper bots trade thousands of coins a day; side wallets mostly trade this wallet's coins. Drop the busy
-  // ones first (1,000+ transactions in 3 days = a bot), from the top 100.
+  // ones first (1,000+ transactions in 3 days = a bot), from the top 100, and trace the top 60 that are left.
   const earlyPool = Object.entries((st.early ?? {}) as Record<string, any>).filter(([x, e]) => e.m.length >= 3 && !coRows.some(([y]) => y === x))
     .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 100);
   const busy = new Set<string>();
@@ -371,7 +371,7 @@ async function finish(w: string, st: any) {
     const got = await Promise.all(part.map(([x]) => isHub(x).catch(() => false)));
     part.forEach(([x], j) => { if (got[j]) busy.add(x); });
   }
-  const earlyAll = earlyPool.filter(([x]) => !busy.has(x)).slice(0, 30);
+  const earlyAll = earlyPool.filter(([x]) => !busy.has(x)).slice(0, 60);
   const trails = new Map<string, Hop[]>();
   const traceAll = async (list: string[]) => {
     const todo = list.filter((x) => !trails.has(x));
