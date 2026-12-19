@@ -297,13 +297,24 @@ async function finish(w: string, st: any) {
     if (mine.some((h) => h.addr === x)) why.push("funded this wallet");
     const shared = t.find((h) => linkable(h) && myTrail.has(h.addr)); if (shared) why.push(`same money source ${shared.addr.slice(0, 4)}…`);
     for (const l of cash?.links ?? []) if ((l.a === x && l.b === w) || (l.b === x && l.a === w)) why.push(l.direct ? "sent SOL to each other" : l.deposit ? "same deposit address" : "sent SOL to the same private wallet");
-    return why;
+    return [...new Set(why)];
   };
   const rated = suspects.map((s) => {
     const money = moneyWith(s.w);
     const strength = money.length ? "strong" : s.together >= 3 && s.soldFirst >= 1 ? "medium" : s.soldFirst === 0 && s.before === 0 ? "copy" : "weak";
     return { ...s, money, strength, trail: trails.get(s.w) ?? [] };
   });
+  // second pass: money from (or to) a wallet already tied to this one ties it in too, e.g. a wallet funded by
+  // a launch wallet that trades with the main wallet
+  const tied = new Set(rated.filter((s) => s.strength === "strong").map((s) => s.w));
+  for (const s of rated) {
+    if (s.strength === "strong") continue;
+    const via = s.trail.find((h) => linkable(h) && tied.has(h.addr));
+    const back = [...tied].find((t) => (trails.get(t) ?? []).some((h) => h.addr === s.w));
+    if (via) s.money = [`funded by ${via.addr.slice(0, 4)}…, which is tied to this wallet`];
+    else if (back) s.money = [`funded ${back.slice(0, 4)}…, which is tied to this wallet`];
+    if (s.money.length) s.strength = "strong";
+  }
   return {
     v: 1, w, at: Date.now(), full: true,
     coverage: { from: st.oldest ?? null, ownTrades: st.own, coinsSold: st.coinsTotal, months: st.months, coinsChecked: Object.keys(st.buys).length },
