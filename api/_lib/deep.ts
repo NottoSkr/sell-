@@ -74,14 +74,16 @@ const solIn = (tx: any, x: string) => {
 };
 
 // ---------- storage ----------
+// previews share the live database, so their test scans go in separate tables the live cron never touches
+const T = process.env.VERCEL_ENV === "production" ? "deep" : "deep_test";
 let tables: Promise<unknown> | null = null;
 function setupTables() {
   if (!sql) throw new Error("Database not connected");
   tables ??= (async () => {
-    await sql!.query(`CREATE TABLE IF NOT EXISTS deep_jobs (wallet text PRIMARY KEY, status text NOT NULL, phase text NOT NULL,
+    await sql!.query(`CREATE TABLE IF NOT EXISTS ${T}_jobs (wallet text PRIMARY KEY, status text NOT NULL, phase text NOT NULL,
       state jsonb NOT NULL DEFAULT '{}', result jsonb, credits int NOT NULL DEFAULT 0, started timestamptz NOT NULL DEFAULT now(),
       updated timestamptz NOT NULL DEFAULT now(), error text, lock_until timestamptz)`);
-    await sql!.query(`CREATE TABLE IF NOT EXISTS deep_coins (wallet text NOT NULL, mint text NOT NULL, sol double precision NOT NULL DEFAULT 0,
+    await sql!.query(`CREATE TABLE IF NOT EXISTS ${T}_coins (wallet text NOT NULL, mint text NOT NULL, sol double precision NOT NULL DEFAULT 0,
       sells int NOT NULL DEFAULT 0, first_at bigint, last_at bigint, PRIMARY KEY (wallet, mint))`);
     await sql!.query(`CREATE TABLE IF NOT EXISTS deep_credits (month text PRIMARY KEY, used int NOT NULL DEFAULT 0)`);
   })().catch((e) => { tables = null; throw e; });
@@ -100,28 +102,28 @@ async function addCredits(n: number) {
 export type Job = { wallet: string; status: "queued" | "running" | "done" | "failed" | "paused"; phase: string; state: any; result: any; credits: number; started: string; updated: string; error: string | null };
 export async function getJob(w: string): Promise<Job | null> {
   await setupTables();
-  const r: any[] = await sql!.query(`SELECT * FROM deep_jobs WHERE wallet = $1`, [w]);
+  const r: any[] = await sql!.query(`SELECT * FROM ${T}_jobs WHERE wallet = $1`, [w]);
   return r[0] ?? null;
 }
 export async function startJob(w: string) {
   await setupTables();
   // new scan, or a fresh one over a finished/failed scan; a scan already going is left alone
-  const r: any[] = await sql!.query(`INSERT INTO deep_jobs (wallet, status, phase, state) VALUES ($1, 'queued', 'history', '{}')
+  const r: any[] = await sql!.query(`INSERT INTO ${T}_jobs (wallet, status, phase, state) VALUES ($1, 'queued', 'history', '{}')
     ON CONFLICT (wallet) DO UPDATE SET status = 'queued', phase = 'history', state = '{}', result = NULL, error = NULL,
       credits = 0, started = now(), updated = now(), lock_until = NULL
-    WHERE deep_jobs.status IN ('done', 'failed') RETURNING wallet`, [w]);
-  if (r.length) await sql!.query(`DELETE FROM deep_coins WHERE wallet = $1`, [w]);
+    WHERE ${T}_jobs.status IN ('done', 'failed') RETURNING wallet`, [w]);
+  if (r.length) await sql!.query(`DELETE FROM ${T}_coins WHERE wallet = $1`, [w]);
   return getJob(w);
 }
 async function save(job: Job) {
-  await sql!.query(`UPDATE deep_jobs SET status = $2, phase = $3, state = $4, result = $5, credits = credits + $6, updated = now(), error = $7, lock_until = NULL WHERE wallet = $1`,
+  await sql!.query(`UPDATE ${T}_jobs SET status = $2, phase = $3, state = $4, result = $5, credits = credits + $6, updated = now(), error = $7, lock_until = NULL WHERE wallet = $1`,
     [job.wallet, job.status, job.phase, JSON.stringify(job.state), job.result ? JSON.stringify(job.result) : null, spent, job.error]);
   await addCredits(spent);
   spent = 0;
 }
 // saves progress mid-step (keeps the lock), so the app's progress line moves every few seconds
 async function checkpoint(job: Job, st: any) {
-  await sql!.query(`UPDATE deep_jobs SET status = 'running', phase = $2, state = $3, credits = credits + $4, updated = now(), error = NULL WHERE wallet = $1`,
+  await sql!.query(`UPDATE ${T}_jobs SET status = 'running', phase = $2, state = $3, credits = credits + $4, updated = now(), error = NULL WHERE wallet = $1`,
     [job.wallet, job.phase, JSON.stringify(st), spent]);
   await addCredits(spent);
   spent = 0;
@@ -129,12 +131,12 @@ async function checkpoint(job: Job, st: any) {
 
 // the next job to work on: one running or queued, oldest update first. Claimed with a 5-minute lock so two
 // cron runs never work the same wallet at once (the lock is cleared when the step saves).
-export async function nextJob(): Promise<Job | null> {
+export async function nextJob(only?: string): Promise<Job | null> {
   await setupTables();
-  const r: any[] = await sql!.query(`UPDATE deep_jobs SET lock_until = now() + interval '290 seconds'
-    WHERE wallet = (SELECT wallet FROM deep_jobs WHERE status IN ('running', 'queued', 'paused') AND (lock_until IS NULL OR lock_until < now())
+  const r: any[] = await sql!.query(`UPDATE ${T}_jobs SET lock_until = now() + interval '290 seconds'
+    WHERE wallet = (SELECT wallet FROM ${T}_jobs WHERE status IN ('running', 'queued', 'paused') AND (lock_until IS NULL OR lock_until < now()) AND ($1::text IS NULL OR wallet = $1)
       ORDER BY updated ASC LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING *`);
+    RETURNING *`, [only ?? null]);
   return r[0] ?? null;
 }
 
@@ -170,9 +172,9 @@ export async function tick(job: Job) {
         st.read += list.length;
         if (list.length) st.oldest = when(list[list.length - 1]);
         for (const [mint, a] of agg) {
-          await sql!.query(`INSERT INTO deep_coins (wallet, mint, sol, sells, first_at, last_at) VALUES ($1,$2,$3,$4,$5,$6)
-            ON CONFLICT (wallet, mint) DO UPDATE SET sol = deep_coins.sol + $3, sells = deep_coins.sells + $4,
-            first_at = LEAST(deep_coins.first_at, $5), last_at = GREATEST(deep_coins.last_at, $6)`, [w, mint, a.sol, a.sells, a.first, a.last]);
+          await sql!.query(`INSERT INTO ${T}_coins (wallet, mint, sol, sells, first_at, last_at) VALUES ($1,$2,$3,$4,$5,$6)
+            ON CONFLICT (wallet, mint) DO UPDATE SET sol = ${T}_coins.sol + $3, sells = ${T}_coins.sells + $4,
+            first_at = LEAST(${T}_coins.first_at, $5), last_at = GREATEST(${T}_coins.last_at, $6)`, [w, mint, a.sol, a.sells, a.first, a.last]);
         }
         st.token = token;
         if (!token || list.length < 1000) { job.phase = "pick"; break; }
@@ -182,7 +184,7 @@ export async function tick(job: Job) {
 
     // 2. pick: the biggest coins of every month, so its whole history is covered
     if (job.phase === "pick" && timeLeft()) {
-      const rows: any[] = await sql!.query(`SELECT mint, sol, last_at FROM deep_coins WHERE wallet = $1`, [w]);
+      const rows: any[] = await sql!.query(`SELECT mint, sol, last_at FROM ${T}_coins WHERE wallet = $1`, [w]);
       st.coinsTotal = rows.length;
       const byMonth = new Map<string, any[]>();
       for (const r of rows) { const m = new Date(Number(r.last_at)).toISOString().slice(0, 7); byMonth.set(m, [...(byMonth.get(m) ?? []), r]); }
@@ -274,7 +276,7 @@ async function finish(w: string, st: any) {
     .sort((a, b) => b[1].m.length - a[1].m.length).slice(0, 8);
   const ringRows = Object.entries(st.ring as Record<string, any>).filter(([x, e]) => x !== w && (e.m.length >= 2 || e.withMain))
     .sort((a, b) => Number(b[1].withMain) - Number(a[1].withMain) || b[1].m.length - a[1].m.length).slice(0, 8);
-  const myCoins: any[] = await sql!.query(`SELECT mint, first_at FROM deep_coins WHERE wallet = $1`, [w]);
+  const myCoins: any[] = await sql!.query(`SELECT mint, first_at FROM ${T}_coins WHERE wallet = $1`, [w]);
   const mySale = new Map(myCoins.map((r) => [r.mint, Number(r.first_at)]));
 
   // sold first? from each suspect's own sells of the shared coins
