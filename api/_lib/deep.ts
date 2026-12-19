@@ -37,7 +37,7 @@ async function rpc(method: string, params: unknown) {
     }).catch(() => null);
     const j: any = !r ? { error: { code: 429 } } : r.status === 429 ? { error: { code: 429 } } : await r.json().catch(() => ({ error: { code: 429, message: `Bad answer (HTTP ${r.status})` } }));
     const busy = !r || r.status === 429 || j.error?.code === 429 || j.error?.code === -32429 || (r?.status ?? 0) >= 500;
-    if (busy && tryNo < 5) { await new Promise((ok) => setTimeout(ok, 800 * 2 ** tryNo + Math.random() * 400)); continue; }
+    if (busy && tryNo < (/Bad answer/.test(j.error?.message ?? "") ? 1 : 5)) { await new Promise((ok) => setTimeout(ok, 800 * 2 ** tryNo + Math.random() * 400)); continue; }
     if (j.error) throw new Error(j.error.message ?? "RPC error");
     // getTransactionsForAddress: 10 credits per 100 full transactions (10 minimum), 10 flat for signatures
     const n = Array.isArray(j.result) ? j.result.length : j.result?.data?.length ?? 0;
@@ -156,8 +156,17 @@ export async function tick(job: Job) {
     if (job.phase === "history") {
       st.read ??= 0; st.own ??= 0;
       while (timeLeft()) {
-        const { list, token } = await page(w, { sortOrder: "desc", limit: 1000, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } },
-          ...(st.token ? { paginationToken: st.token } : {}) });
+        // some wallets have pages Helius can't send whole at 1,000; on a broken answer, ask for smaller pages
+        st.lim ??= 1000;
+        let got: { list: any[]; token: string | null };
+        try {
+          got = await page(w, { sortOrder: "desc", limit: st.lim, filters: { tokenAccounts: "balanceChanged", tokenTransfer: { direction: "out" } },
+            ...(st.token ? { paginationToken: st.token } : {}) });
+        } catch (e) {
+          if (st.lim > 100 && /Bad answer|timeout|abort/i.test((e as Error).message)) { st.lim = Math.max(100, Math.floor(st.lim / 4)); continue; }
+          throw e;
+        }
+        const { list, token } = got;
         const agg = new Map<string, { sol: number; sells: number; first: number; last: number }>();
         for (const tx of list) {
           if (!signed(tx, w)) continue;
@@ -178,7 +187,8 @@ export async function tick(job: Job) {
             first_at = LEAST(${T}_coins.first_at, $5), last_at = GREATEST(${T}_coins.last_at, $6)`, [w, mint, a.sol, a.sells, a.first, a.last]);
         }
         st.token = token;
-        if (!token || list.length < 1000) { job.phase = "pick"; break; }
+        if (!token || !list.length) { job.phase = "pick"; break; }
+        if (st.lim < 1000) st.lim = Math.min(1000, st.lim * 2); // back up to full pages once past the bad spot
         await checkpoint(job, st);
       }
     }
